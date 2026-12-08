@@ -1,0 +1,13 @@
+# 编译产物
+*.exe
+*.o
+*.obj
+
+# 调试与中间文件
+*.dSYM/
+*.pdb
+_smoke_input.txt
+
+# 编辑器
+.vscode/
+.idea/
