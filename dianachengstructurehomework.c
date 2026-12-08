@@ -2,7 +2,7 @@
  * dianachengstructurehomework.c
  * 音乐播放器（C 版）—— 按《C版本-音乐播放器实现步骤》分阶段实现
  *
- * 当前进度：第 1 阶段（项目基础搭建） + 第 2 阶段（数据结构定义，至 2.4）
+ * 当前进度：第 1 阶段 + 第 2 阶段（2.1 ~ 2.4） + 第 3 阶段（3.1 ~ 3.3）
  *
  * 1.1 创建项目文件 / 源文件
  * 1.2 头文件
@@ -11,6 +11,9 @@
  * 2.2 ListNode                 链表节点（歌曲列表）
  * 2.3 QueueNode + Queue        队列（播放队列）
  * 2.4 StackNode + Stack        栈（播放历史）
+ * 3.1 createListNode           创建链表节点
+ * 3.2 addSongToList            在链表末尾添加歌曲
+ * 3.3 findSongInList           根据名称查找歌曲
  *
  * 编译：gcc dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
  * 运行：./dianachengstructurehomework.exe
@@ -63,50 +66,149 @@ typedef struct {
     int size;       /* 栈大小 */
 } Stack;
 
-/* ===================== 阶段自测 =====================
- * 文档要求：编译通过，并创建这些结构体的变量验证语法。
+/* ===================== 3.1 创建链表节点 =====================
+ * 功能：为新歌曲申请一个链表节点，数据填好、next 置空
+ * 入参：song —— 要存入节点的歌曲信息
+ * 返回：成功返回新节点指针；内存不足返回 NULL
+ */
+ListNode *createListNode(Song song) {
+    ListNode *node = (ListNode *)malloc(sizeof(ListNode));
+
+    /* 边界：内存分配失败必须判空，否则后续解引用会崩 */
+    if (node == NULL) {
+        printf("内存分配失败！\n");
+        return NULL;
+    }
+
+    node->song = song;   /* 结构体整体赋值，把歌曲信息复制进来 */
+    node->next = NULL;   /* 新节点暂时是链尾，next 置空 */
+
+    return node;
+}
+
+/* ===================== 3.2 在链表末尾添加歌曲 =====================
+ * 功能：把一首歌挂到链表最后
+ * 入参：head —— 链表头指针的地址（二级指针，链表为空时要能改到头指针）
+ *       song —— 要添加的歌曲
+ * 返回：无
+ */
+void addSongToList(ListNode **head, Song song) {
+    ListNode *newNode;
+    ListNode *current;
+
+    /* 入参校验：头指针的地址不能为空 */
+    if (head == NULL) return;
+
+    newNode = createListNode(song);
+    if (newNode == NULL) return; /* 建节点失败，直接返回 */
+
+    if (*head == NULL) {
+        /* 链表为空：新节点就是头节点 */
+        *head = newNode;
+    } else {
+        /* 链表非空：走到最后一个节点，把新节点接在它后面 */
+        current = *head;
+        while (current->next != NULL) {
+            current = current->next;
+        }
+        current->next = newNode;
+    }
+
+    printf("歌曲 \"%s\" 添加成功！\n", song.name);
+}
+
+/* ===================== 3.3 根据名称查找歌曲 =====================
+ * 功能：在链表中按歌曲名称查找节点
+ * 入参：head —— 链表头指针；name —— 要查找的歌曲名称
+ * 返回：找到返回该节点指针；未找到返回 NULL
+ */
+ListNode *findSongInList(ListNode *head, const char *name) {
+    ListNode *current = head;
+
+    /* 入参校验 */
+    if (name == NULL) return NULL;
+
+    /* 遍历：从头到尾逐个比较，strcmp 返回 0 表示两个字符串相等 */
+    while (current != NULL) {
+        if (strcmp(current->song.name, name) == 0) {
+            return current; /* 找到 */
+        }
+        current = current->next;
+    }
+
+    return NULL; /* 走完整条链表都没找到 */
+}
+
+/* ===================== 阶段自测 main =====================
+ * 文档要求：每写完一段就编译测试。
+ * 这里验证 3.1 / 3.2 / 3.3 三个函数：建节点、挂节点、查节点。
  * 该自测 main 在第 8 阶段整合时会被正式主程序替换。
  */
 int main(void) {
-    Song song;            /* Song 结构体变量 */
-    ListNode *songList;   /* 链表头指针 */
-    QueueNode *queueNode; /* 队列节点指针 */
-    Queue playQueue;      /* 队列变量 */
-    StackNode *stackNode; /* 栈节点指针 */
-    Stack playHistory;    /* 栈变量 */
+    ListNode *songList = NULL; /* 歌曲列表（链表）头指针 */
+    ListNode *found;           /* 查找结果 */
+    ListNode *current;
+    ListNode *temp;
+    int index;
+    Song song;
 
-    /* 赋值：验证 Song 字段可访问 */
+    /* ---------- 测试 3.1 + 3.2：添加三首歌 ---------- */
     strcpy(song.name, "晴天");
     strcpy(song.artist, "周杰伦");
     strcpy(song.album, "叶惠美");
+    addSongToList(&songList, song);
 
-    /* 初始化：验证三种容器结构体的字段可访问 */
-    songList = NULL;
-    queueNode = NULL;
-    playQueue.front = NULL;
-    playQueue.rear = NULL;
-    playQueue.size = 0;
+    strcpy(song.name, "七里香");
+    strcpy(song.artist, "周杰伦");
+    strcpy(song.album, "七里香");
+    addSongToList(&songList, song);
 
-    stackNode = NULL;
-    playHistory.top = NULL;
-    playHistory.size = 0;
+    strcpy(song.name, "夜曲");
+    strcpy(song.artist, "周杰伦");
+    strcpy(song.album, "十一月的萧邦");
+    addSongToList(&songList, song);
 
-    printf("第 1 阶段 + 第 2 阶段（1.1 ~ 2.4）编译运行通过\n");
-    printf("歌曲示例：%s / %s / %s\n", song.name, song.artist, song.album);
-    printf("sizeof(Song)      = %zu 字节\n", sizeof(Song));
-    printf("sizeof(ListNode)  = %zu 字节\n", sizeof(ListNode));
-    printf("sizeof(QueueNode) = %zu 字节\n", sizeof(QueueNode));
-    printf("sizeof(Queue)     = %zu 字节\n", sizeof(Queue));
-    printf("sizeof(StackNode) = %zu 字节\n", sizeof(StackNode));
-    printf("sizeof(Stack)     = %zu 字节\n", sizeof(Stack));
+    /* ---------- 打印链表，确认挂接顺序 ---------- */
+    printf("\n---------- 当前歌曲列表 ----------\n");
+    index = 1;
+    for (current = songList; current != NULL; current = current->next) {
+        printf("%d. %s / %s / %s\n",
+               index++,
+               current->song.name,
+               current->song.artist,
+               current->song.album);
+    }
 
-    printf("链表头：%s，队列长度：%d，历史条数：%d\n",
-           songList == NULL ? "空" : "非空",
-           playQueue.size,
-           playHistory.size);
+    /* ---------- 测试 3.3：查找存在的歌 ---------- */
+    found = findSongInList(songList, "七里香");
+    if (found != NULL) {
+        printf("\n查找 \"七里香\"：找到 → %s / %s / %s\n",
+               found->song.name, found->song.artist, found->song.album);
+    } else {
+        printf("\n查找 \"七里香\"：未找到\n");
+    }
 
-    (void)queueNode;
-    (void)stackNode;
+    /* ---------- 测试 3.3：查找不存在的歌 ---------- */
+    found = findSongInList(songList, "不存在的歌");
+    if (found != NULL) {
+        printf("查找 \"不存在的歌\"：找到 → %s\n", found->song.name);
+    } else {
+        printf("查找 \"不存在的歌\"：未找到（返回 NULL，符合预期）\n");
+    }
+
+    /* ---------- 测试空链表查找 ---------- */
+    found = findSongInList(NULL, "晴天");
+    printf("空链表查找：%s\n", found == NULL ? "返回 NULL，符合预期" : "异常");
+
+    /* ---------- 释放链表内存，防止内存泄漏 ---------- */
+    current = songList;
+    while (current != NULL) {
+        temp = current;
+        current = current->next;
+        free(temp);
+    }
+
+    printf("\n第 1 阶段 + 第 2 阶段 + 第 3 阶段（至 3.3）测试完成，内存已释放。\n");
 
     return 0;
 }
