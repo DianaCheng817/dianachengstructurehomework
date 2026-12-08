@@ -2,7 +2,7 @@
  * dianachengstructurehomework.c
  * 音乐播放器（C 版）—— 按《C版本-音乐播放器实现步骤》分阶段实现
  *
- * 当前进度：第 1 阶段 + 第 2 阶段（2.1 ~ 2.4） + 第 3 阶段（3.1 ~ 3.3）
+ * 当前进度：第 1 阶段 + 第 2 阶段（2.1 ~ 2.4） + 第 3 阶段（3.1 ~ 3.4）
  *
  * 1.1 创建项目文件 / 源文件
  * 1.2 头文件
@@ -14,6 +14,7 @@
  * 3.1 createListNode           创建链表节点
  * 3.2 addSongToList            在链表末尾添加歌曲
  * 3.3 findSongInList           根据名称查找歌曲
+ * 3.4 deleteSongFromList       根据名称删除歌曲
  *
  * 编译：gcc dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
  * 运行：./dianachengstructurehomework.exe
@@ -139,9 +140,59 @@ ListNode *findSongInList(ListNode *head, const char *name) {
     return NULL; /* 走完整条链表都没找到 */
 }
 
+/* ===================== 3.4 根据名称删除歌曲 =====================
+ * 功能：在链表中删掉名称匹配的节点并释放内存
+ * 入参：head —— 链表头指针的地址（要删头节点时必须能改到它）
+ *       name —— 要删除的歌曲名称
+ * 返回：1 表示删除成功；0 表示删除失败（空表 / 未找到 / 入参非法）
+ */
+int deleteSongFromList(ListNode **head, const char *name) {
+    ListNode *current;
+    ListNode *prev = NULL;
+
+    /* 入参校验 */
+    if (head == NULL || name == NULL) return 0;
+
+    /* 边界：空链表 */
+    if (*head == NULL) {
+        printf("歌曲列表为空！\n");
+        return 0;
+    }
+
+    current = *head;
+
+    /* 特殊情况一：要删的就是头节点，直接让头指针后移 */
+    if (strcmp(current->song.name, name) == 0) {
+        *head = current->next;   /* 头指针指向第二个节点 */
+        free(current);           /* 释放原头节点 */
+        printf("歌曲 \"%s\" 删除成功！\n", name);
+        return 1;
+    }
+
+    /* 一般情况：prev 记前驱，current 向后找目标 */
+    while (current != NULL && strcmp(current->song.name, name) != 0) {
+        prev = current;
+        current = current->next;
+    }
+
+    /* 边界：走到表尾仍没找到（current 已是 NULL，不能再解引用） */
+    if (current == NULL) {
+        printf("未找到歌曲 \"%s\"！\n", name);
+        return 0;
+    }
+
+    /* 让前驱跨过当前节点，再释放当前节点 */
+    prev->next = current->next;
+    free(current);
+    printf("歌曲 \"%s\" 删除成功！\n", name);
+
+    return 1;
+}
+
+
 /* ===================== 阶段自测 main =====================
  * 文档要求：每写完一段就编译测试。
- * 这里验证 3.1 / 3.2 / 3.3 三个函数：建节点、挂节点、查节点。
+ * 这里验证 3.1 ~ 3.4：建节点、挂节点、查节点、删节点。
  * 该自测 main 在第 8 阶段整合时会被正式主程序替换。
  */
 int main(void) {
@@ -200,6 +251,25 @@ int main(void) {
     found = findSongInList(NULL, "晴天");
     printf("空链表查找：%s\n", found == NULL ? "返回 NULL，符合预期" : "异常");
 
+    /* ---------- 测试 3.4：删除头节点 ---------- */
+    printf("\n---------- 删除测试 ----------\n");
+    deleteSongFromList(&songList, "晴天");
+    printf("删完头节点后链表首元素：%s\n",
+           songList == NULL ? "空" : songList->song.name);
+
+    /* ---------- 测试 3.4：删除中间节点 ---------- */
+    deleteSongFromList(&songList, "七里香");
+
+    /* ---------- 测试 3.4：删除不存在的歌（剩 夜曲） ---------- */
+    deleteSongFromList(&songList, "晴天");
+
+    /* ---------- 测试 3.4：删除尾节点 ---------- */
+    deleteSongFromList(&songList, "夜曲");
+    printf("全部删完后链表：%s\n", songList == NULL ? "空（符合预期）" : "非空（异常）");
+
+    /* ---------- 测试 3.4：空链表删除 ---------- */
+    deleteSongFromList(&songList, "夜曲");
+
     /* ---------- 释放链表内存，防止内存泄漏 ---------- */
     current = songList;
     while (current != NULL) {
@@ -208,7 +278,7 @@ int main(void) {
         free(temp);
     }
 
-    printf("\n第 1 阶段 + 第 2 阶段 + 第 3 阶段（至 3.3）测试完成，内存已释放。\n");
+    printf("\n第 1 阶段 + 第 2 阶段 + 第 3 阶段（至 3.4）测试完成，内存已释放。\n");
 
     return 0;
 }
