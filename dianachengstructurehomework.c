@@ -33,6 +33,8 @@
  * 6.2 getListLength            获取歌曲数量
  * 6.3 getRandomSong/shuffleQueue  随机播放与打乱播放队列
  *
+ * 可选：3.7 sortSongsByName 按名称冒泡排序（文档标注“暂未学习”，已一并实现）
+ *
  * 编译（Windows + MinGW）：
  *   gcc dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
  * 若用 Code::Blocks 自带 MinGW（gcc 4.9.2），需额外指定汇编器所在目录：
@@ -380,6 +382,46 @@ int modifySongInList(ListNode *head, const char *name) {
 
     printf("修改完成！\n");
     return 1;
+}
+
+/* ===================== 3.7 按名称排序（可选，文档标注“暂未学习”） =====================
+ * 功能：把歌曲列表按名称升序排列（冒泡排序）
+ * 入参：head —— 链表头指针
+ * 返回：无
+ * 改进点：文档原版签名是 sortSongsByName(ListNode **head)，用二级指针却没真正改头指针，
+ *         无意义；这里改成 ListNode *，只交换节点里的 Song 数据，链表结构不动。
+ * 复杂度：O(n^2) 比较、O(1) 额外空间（只交换数据）。
+ */
+void sortSongsByName(ListNode *head) {
+    ListNode *p;
+    ListNode *q;
+    Song temp;
+    int swapped;
+    int count = 0;
+
+    if (head == NULL || head->next == NULL) {
+        /* 空表或只有一个元素，天然有序 */
+        if (head != NULL) count = 1;
+        printf("歌曲列表无需排序（共 %d 首）。\n", count);
+        return;
+    }
+
+    /* 冒泡：每轮把当前未排序区间里“名称最大”的冒到末尾 */
+    do {
+        swapped = 0;
+        for (p = head; p->next != NULL; p = p->next) {
+            q = p->next;
+            if (strcmp(p->song.name, q->song.name) > 0) {
+                temp = p->song;      /* 只交换数据，不打断指针链 */
+                p->song = q->song;
+                q->song = temp;
+                swapped = 1;
+            }
+        }
+    } while (swapped);
+
+    for (p = head; p != NULL; p = p->next) count++;
+    printf("歌曲列表已按名称升序排列（共 %d 首）。\n", count);
 }
 
 /* ===================== 4.1 初始化队列 =====================
@@ -945,6 +987,31 @@ int main(void) {
     /* ---------- 测试 3.5：空链表也不该崩 ---------- */
     displayAllSongs(NULL);
 
+    /* ---------- 测试 3.7：按名称排序 ---------- */
+    printf("\n---------- 测试 3.7：按名称升序排序 ----------\n");
+    printf("排序前顺序：");
+    for (current = songList; current != NULL; current = current->next) {
+        printf("%s ", current->song.name);
+    }
+    printf("\n");
+
+    sortSongsByName(songList);
+
+    printf("排序后顺序：");
+    for (current = songList; current != NULL; current = current->next) {
+        printf("%s ", current->song.name);
+    }
+    printf("\n");
+
+    /* 边界：空表不该崩 */
+    sortSongsByName(NULL);
+    /* 边界：单节点天然有序，直接放它进去也不该出错 */
+    if (songList != NULL) {
+        ListNode *single = createListNode(songList->song);
+        sortSongsByName(single);
+        free(single);
+    }
+
     /* ---------- 测试 3.6：修改歌曲信息 ---------- */
     printf("---------- 测试 3.6：修改 \"七里香\" ----------\n");
     printf("说明：接下来三行直接回车=保持原值，输入新内容=改写\n\n");
@@ -1065,10 +1132,10 @@ int main(void) {
 
     clearQueue(&playQueue);
 
-    /* ---------- 测试 3.4：删除头节点 ---------- */
+    /* ---------- 测试 3.4：删除列表中的某个节点 ---------- */
     printf("\n---------- 测试 3.4：删除 ----------\n");
     deleteSongFromList(&songList, "晴天");
-    printf("删完头节点后链表首元素：%s\n",
+    printf("删除 \"晴天\" 后链表首元素：%s\n",
            songList == NULL ? "空" : songList->song.name);
 
     /* ---------- 测试 3.4：删除中间节点 ---------- */
