@@ -2,7 +2,8 @@
  * dianachengstructurehomework.c
  * 音乐播放器（C 版）—— 按《C版本-音乐播放器实现步骤》分阶段实现
  *
- * 当前进度：第 1 阶段 + 第 2 阶段（2.1 ~ 2.4） + 第 3 阶段（3.1 ~ 3.6）
+ * 当前进度：第 1、2 阶段 + 第 3 阶段（3.1 ~ 3.6） + 第 4 阶段（4.1 ~ 4.5） + 第 6 阶段（6.1 ~ 6.3）
+ * 第 5 阶段（播放历史）：实现方式待确认（链表栈 / 两个队列模拟栈）
  *
  * 1.1 创建项目文件 / 源文件
  * 1.2 头文件
@@ -363,9 +364,309 @@ int modifySongInList(ListNode *head, const char *name) {
     return 1;
 }
 
+/* ===================== 4.1 初始化队列 =====================
+ * 功能：把队头、队尾、长度全部置空/置零
+ * 入参：queue —— 队列指针
+ * 返回：无
+ */
+void initQueue(Queue *queue) {
+    if (queue == NULL) return;   /* 入参校验 */
+
+    queue->front = NULL;
+    queue->rear = NULL;
+    queue->size = 0;
+}
+
+/* ===================== 4.2 入队（加入播放队列） =====================
+ * 功能：把一首歌追加到队尾
+ * 入参：queue —— 队列指针；song —— 要入队的歌曲
+ * 返回：无
+ */
+void enqueue(Queue *queue, Song song) {
+    QueueNode *newNode;
+
+    if (queue == NULL) return;   /* 入参校验 */
+
+    newNode = (QueueNode *)malloc(sizeof(QueueNode));
+    if (newNode == NULL) {       /* 边界：内存不足 */
+        printf("内存分配失败，入队失败！\n");
+        return;
+    }
+
+    newNode->song = song;
+    newNode->next = NULL;
+
+    if (queue->rear == NULL) {
+        /* 空队列：新节点既是队头也是队尾 */
+        queue->front = newNode;
+        queue->rear = newNode;
+    } else {
+        /* 非空：挂到队尾后面，再更新队尾指针 */
+        queue->rear->next = newNode;
+        queue->rear = newNode;
+    }
+
+    queue->size++;
+    printf("歌曲 \"%s\" 已加入播放队列（当前 %d 首）\n", song.name, queue->size);
+}
+
+/* ===================== 4.3 出队（播放下一首） =====================
+ * 功能：从队头取出一首歌，通过输出参数带回
+ * 入参：queue —— 队列指针；song —— 用来接收歌曲信息的地址
+ * 返回：1 出队成功；0 队列为空或入参非法
+ */
+int dequeue(Queue *queue, Song *song) {
+    QueueNode *temp;
+
+    if (queue == NULL || song == NULL) return 0;
+
+    /* 边界：空队列，不能取 */
+    if (queue->front == NULL) {
+        printf("播放队列为空！\n");
+        return 0;
+    }
+
+    temp = queue->front;      /* 暂存队头节点 */
+    *song = temp->song;       /* 把数据复制给调用方 */
+    queue->front = temp->next;/* 队头后移 */
+
+    /* 边界：取完最后一个元素后，队尾也要置空，否则成野指针 */
+    if (queue->front == NULL) {
+        queue->rear = NULL;
+    }
+
+    free(temp);               /* 释放出队节点 */
+    queue->size--;
+
+    return 1;
+}
+
+/* ===================== 4.4 显示播放队列 =====================
+ * 功能：从队头到队尾打印队列内容（不改变队列）
+ * 入参：queue —— 队列指针
+ * 返回：无
+ * 改进点：与 3.5 一致，按显示列宽对齐，中文不再错位。
+ */
+void displayQueue(Queue *queue) {
+    QueueNode *current;
+    int index = 1;
+    char num[16];
+
+    printf("\n============== 播放队列 ==============\n");
+
+    if (queue == NULL) {
+        printf("（队列指针为空）\n");
+        printf("======================================\n\n");
+        return;
+    }
+
+    if (queue->front == NULL) {
+        printf("（队列为空）\n");
+        printf("======================================\n\n");
+        return;
+    }
+
+    printPadded("序号", 6);
+    printPadded("歌曲名称", 32);
+    printPadded("歌手", 22);
+    printPadded("专辑", 30);
+    printf("\n");
+    printf("--------------------------------------------------------------------\n");
+
+    for (current = queue->front; current != NULL; current = current->next) {
+        snprintf(num, sizeof(num), "%d", index++);
+        printPadded(num, 6);
+        printPadded(current->song.name, 32);
+        printPadded(current->song.artist, 22);
+        printPadded(current->song.album, 30);
+        printf("\n");
+    }
+
+    printf("--------------------------------------------------------------------\n");
+    printf("队列中共 %d 首歌曲（队头在上面）\n\n", queue->size);
+}
+
+/* ===================== 4.5 清空队列 =====================
+ * 功能：释放队列里所有节点，并把队列恢复成初始状态
+ * 入参：queue —— 队列指针
+ * 返回：无
+ */
+void clearQueue(Queue *queue) {
+    QueueNode *temp;
+
+    if (queue == NULL) return;   /* 入参校验 */
+
+    while (queue->front != NULL) {
+        temp = queue->front;
+        queue->front = temp->next;
+        free(temp);              /* 逐个释放，避免内存泄漏 */
+    }
+
+    queue->rear = NULL;
+    queue->size = 0;
+}
+
+/* ===================== 6.1 输入歌曲信息 =====================
+ * 功能：从键盘读入一首歌的名称、歌手、专辑
+ * 入参：无
+ * 返回：填好数据的 Song 结构体
+ * 改进点：原文直接用 fgets(song.name, MAX_NAME_LEN) 读进字段，
+ *         没有处理“输入超过字段长度时残留字符”的问题；
+ *         这里先读进 256 字节的临时缓冲区，再截断复制。
+ */
+Song inputSong(void) {
+    Song song;
+    char buf[256];
+
+    /* 先整体清零，避免未赋值字节里藏着垃圾数据 */
+    memset(&song, 0, sizeof(song));
+
+    printf("请输入歌曲名称：");
+    readInput(buf, sizeof(buf));
+    if (strlen(buf) >= MAX_NAME_LEN) {
+        printf("  提示：名称过长，已截断保存\n");
+    }
+    strncpy(song.name, buf, MAX_NAME_LEN - 1);
+    song.name[MAX_NAME_LEN - 1] = '\0';
+
+    printf("请输入歌手：");
+    readInput(buf, sizeof(buf));
+    if (strlen(buf) >= MAX_ARTIST_LEN) {
+        printf("  提示：歌手名过长，已截断保存\n");
+    }
+    strncpy(song.artist, buf, MAX_ARTIST_LEN - 1);
+    song.artist[MAX_ARTIST_LEN - 1] = '\0';
+
+    printf("请输入专辑：");
+    readInput(buf, sizeof(buf));
+    if (strlen(buf) >= MAX_ALBUM_LEN) {
+        printf("  提示：专辑名过长，已截断保存\n");
+    }
+    strncpy(song.album, buf, MAX_ALBUM_LEN - 1);
+    song.album[MAX_ALBUM_LEN - 1] = '\0';
+
+    return song;
+}
+
+/* ===================== 6.2 获取链表长度 =====================
+ * 功能：数一下歌曲列表里有多少个节点
+ * 入参：head —— 链表头指针
+ * 返回：节点个数（空链表返回 0）
+ */
+int getListLength(ListNode *head) {
+    int count = 0;
+    ListNode *current = head;
+
+    while (current != NULL) {
+        count++;
+        current = current->next;
+    }
+
+    return count;
+}
+
+/* ===================== 6.3 随机播放 =====================
+ * 6.3.1 从歌曲列表随机取一首（真正的“随机播放”）
+ * 功能：在 [0, 链表长度) 之间取一个随机下标，走到对应节点取歌
+ * 入参：head —— 链表头指针；out —— 用来接收歌曲
+ * 返回：1 取到；0 链表为空或入参非法
+ * 注意：调用前必须先 srand((unsigned)time(NULL))，否则每次运行结果一样。
+ */
+int getRandomSong(ListNode *head, Song *out) {
+    int length;
+    int target;
+    int index = 0;
+    ListNode *current;
+
+    if (head == NULL || out == NULL) return 0;
+
+    length = getListLength(head);
+    if (length <= 0) return 0;
+
+    target = rand() % length;   /* 0 ~ length-1 的随机下标 */
+
+    for (current = head; current != NULL; current = current->next) {
+        if (index == target) {
+            *out = current->song;
+            return 1;
+        }
+        index++;
+    }
+
+    return 0;   /* 理论上走不到这里，保险起见返回失败 */
+}
+
+/* 6.3.2 打乱播放队列（Fisher-Yates 洗牌）
+ * 功能：把队列里的歌曲顺序随机重排
+ * 入参：queue —— 队列指针
+ * 返回：无
+ * 改进点：原文把这一步写在“6.3 随机选择歌曲”标题下，实际做的却是洗牌，
+ *         标题与代码不符；这里拆成两个函数，各司其职。
+ */
+void shuffleQueue(Queue *queue) {
+    int size;
+    int i;
+    Song temp;
+    Song *songs;
+    QueueNode *current;
+
+    if (queue == NULL) return;
+
+    if (queue->front == NULL || queue->size <= 1) {
+        printf("播放队列为空或只有一首歌曲，无需打乱！\n");
+        return;
+    }
+
+    size = queue->size;
+
+    /* 借助一个临时数组做洗牌，比在链表上交换指针简单得多 */
+    songs = (Song *)malloc((size_t)size * sizeof(Song));
+    if (songs == NULL) {
+        printf("内存分配失败，打乱失败！\n");
+        return;
+    }
+
+    current = queue->front;
+    for (i = 0; i < size; i++) {
+        songs[i] = current->song;
+        current = current->next;
+    }
+
+    /* Fisher-Yates：从后往前，每个位置和它前面（含自己）的随机位置交换 */
+    for (i = size - 1; i > 0; i--) {
+        int j = rand() % (i + 1);
+        temp = songs[i];
+        songs[i] = songs[j];
+        songs[j] = temp;
+    }
+
+    /* 清空原队列，再把打乱后的数组重新入队（这里不打印提示，避免刷屏） */
+    clearQueue(queue);
+    for (i = 0; i < size; i++) {
+        QueueNode *newNode = (QueueNode *)malloc(sizeof(QueueNode));
+        if (newNode == NULL) {
+            printf("内存分配失败，打乱未完成！\n");
+            break;
+        }
+        newNode->song = songs[i];
+        newNode->next = NULL;
+        if (queue->rear == NULL) {
+            queue->front = newNode;
+            queue->rear = newNode;
+        } else {
+            queue->rear->next = newNode;
+            queue->rear = newNode;
+        }
+        queue->size++;
+    }
+
+    free(songs);
+    printf("播放队列已随机打乱！\n");
+}
+
 /* ===================== 阶段自测 main =====================
  * 文档要求：每写完一段就编译测试。
- * 这里验证 3.1 ~ 3.6：建节点、挂节点、查节点、删节点、显示、修改。
+ * 这里验证 3.1 ~ 3.6、4.1 ~ 4.5、6.1 ~ 6.3。
  * 该自测 main 在第 8 阶段整合时会被正式主程序替换。
  */
 int main(void) {
@@ -373,8 +674,13 @@ int main(void) {
     ListNode *found;           /* 查找结果 */
     ListNode *current;
     ListNode *temp;
+    Queue playQueue;           /* 播放队列 */
     int index;
+    int i;
     Song song;
+
+    /* ---------- 初始化随机数种子（6.3 随机播放前必须做） ---------- */
+    srand((unsigned int)time(NULL));
 
     /* ---------- 测试 3.1 + 3.2：添加三首歌 ---------- */
     strcpy(song.name, "晴天");
@@ -442,6 +748,78 @@ int main(void) {
     /* ---------- 测试 3.6：修改不存在的歌 ---------- */
     modifySongInList(songList, "不存在的歌");
 
+    /* ---------- 测试 4.1：初始化队列 ---------- */
+    printf("\n---------- 测试 4.1 ~ 4.5：播放队列 ----------\n");
+    initQueue(&playQueue);
+    printf("队列初始化后：front=%s, rear=%s, size=%d\n",
+           playQueue.front == NULL ? "NULL" : "非空",
+           playQueue.rear == NULL ? "NULL" : "非空",
+           playQueue.size);
+
+    /* ---------- 测试 4.2：入队（把三首歌依次放进播放队列） ---------- */
+    for (current = songList; current != NULL; current = current->next) {
+        enqueue(&playQueue, current->song);
+    }
+
+    /* ---------- 测试 4.4：显示播放队列 ---------- */
+    displayQueue(&playQueue);
+
+    /* ---------- 测试 4.3：出队（播放下一首） ---------- */
+    if (dequeue(&playQueue, &song)) {
+        printf("出队播放：%s / %s / %s\n", song.name, song.artist, song.album);
+    }
+    if (dequeue(&playQueue, &song)) {
+        printf("出队播放：%s / %s / %s\n", song.name, song.artist, song.album);
+    }
+    printf("出队两次后：");
+    displayQueue(&playQueue);
+
+    /* ---------- 测试 4.5：清空队列 ---------- */
+    clearQueue(&playQueue);
+    printf("清空后：front=%s, rear=%s, size=%d\n",
+           playQueue.front == NULL ? "NULL" : "非空",
+           playQueue.rear == NULL ? "NULL" : "非空",
+           playQueue.size);
+
+    /* ---------- 测试 4.3 边界：空队列出队 ---------- */
+    if (!dequeue(&playQueue, &song)) {
+        printf("空队列出队：返回 0，符合预期\n");
+    }
+
+    /* ---------- 测试 6.2：链表长度 ---------- */
+    printf("\n---------- 测试 6.1 ~ 6.3 ----------\n");
+    printf("歌曲列表长度：%d\n", getListLength(songList));
+
+    /* ---------- 测试 6.3.1：从歌曲列表随机播放 5 次 ---------- */
+    printf("随机播放 5 次：\n");
+    for (i = 0; i < 5; i++) {
+        if (getRandomSong(songList, &song)) {
+            printf("  第 %d 次：%s\n", i + 1, song.name);
+        }
+    }
+
+    /* ---------- 测试 6.3.1 边界：空链表随机播放 ---------- */
+    printf("空链表随机播放：%s\n",
+           getRandomSong(NULL, &song) == 0 ? "返回 0，符合预期" : "异常");
+
+    /* ---------- 测试 6.3.2：打乱播放队列 ---------- */
+    for (current = songList; current != NULL; current = current->next) {
+        enqueue(&playQueue, current->song);
+    }
+    printf("\n打乱前：");
+    displayQueue(&playQueue);
+    shuffleQueue(&playQueue);
+    printf("打乱后：");
+    displayQueue(&playQueue);
+
+    /* ---------- 测试 6.1：键盘输入歌曲信息 ---------- */
+    printf("请输入一首新歌（测试 6.1，输入内容会加入列表）：\n");
+    song = inputSong();
+    printf("读到的歌曲：%s / %s / %s\n", song.name, song.artist, song.album);
+    addSongToList(&songList, song);
+
+    clearQueue(&playQueue);
+
     /* ---------- 测试 3.4：删除头节点 ---------- */
     printf("\n---------- 测试 3.4：删除 ----------\n");
     deleteSongFromList(&songList, "晴天");
@@ -469,7 +847,7 @@ int main(void) {
         free(temp);
     }
 
-    printf("\n第 1 阶段 + 第 2 阶段 + 第 3 阶段（至 3.6）测试完成，内存已释放。\n");
+    printf("\n第 1 ~ 4 阶段 + 第 6 阶段（至 6.3）测试完成，内存已释放。\n");
 
     return 0;
 }
