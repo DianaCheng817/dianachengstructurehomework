@@ -2,7 +2,7 @@
  * dianachengstructurehomework.c
  * 音乐播放器（C 版）—— 按《C版本-音乐播放器实现步骤》分阶段实现
  *
- * 当前进度：第 1 阶段 + 第 2 阶段（2.1 ~ 2.4） + 第 3 阶段（3.1 ~ 3.4）
+ * 当前进度：第 1 阶段 + 第 2 阶段（2.1 ~ 2.4） + 第 3 阶段（3.1 ~ 3.6）
  *
  * 1.1 创建项目文件 / 源文件
  * 1.2 头文件
@@ -15,8 +15,13 @@
  * 3.2 addSongToList            在链表末尾添加歌曲
  * 3.3 findSongInList           根据名称查找歌曲
  * 3.4 deleteSongFromList       根据名称删除歌曲
+ * 3.5 displayAllSongs          显示所有歌曲（按显示列宽对齐，见 3.0 说明）
+ * 3.6 modifySongInList         修改歌曲信息（名称/歌手/专辑三项都改）
  *
- * 编译：gcc dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
+ * 编译（Windows + MinGW）：
+ *   gcc dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
+ * 若用 Code::Blocks 自带 MinGW（gcc 4.9.2），需额外指定汇编器所在目录：
+ *   gcc -B "C:/Program Files (x86)/CodeBlocks/MinGW/bin/" ... -fexec-charset=GBK
  * 运行：./dianachengstructurehomework.exe
  */
 
@@ -66,6 +71,72 @@ typedef struct {
     StackNode *top; /* 栈顶指针 */
     int size;       /* 栈大小 */
 } Stack;
+
+/* ===================== 3.0 通用小工具 =====================
+ * 文档原文没有这一节。加它是为了解决原文代码里两个实际问题：
+ *   1) 用 printf("%-30s") 排版时，宽度按“字节”算，而中文在 GBK 下占
+ *      2 字节、UTF-8 下占 3 字节，显示却只占 2 列 —— 于是表格必然错位；
+ *   2) 用 fgets 读输入时，超长输入会把残余字符留在缓冲区，影响下一次读。
+ * 下面三个函数分别负责：算显示列宽、按列宽左对齐输出、安全读一行。
+ */
+
+/* 判断当前可执行文件里的中文是 2 字节（GBK）还是 3 字节（UTF-8） */
+static int cjkBytes(void) {
+    return (strlen("中") == 3) ? 3 : 2;
+}
+
+/* 计算字符串在终端里占的显示列数：ASCII 记 1 列，中文记 2 列 */
+static int displayWidth(const char *s) {
+    int width = 0;
+    int step = cjkBytes();
+    const unsigned char *p = (const unsigned char *)s;
+
+    if (s == NULL) return 0;
+    while (*p != '\0') {
+        if (*p < 0x80) {
+            width += 1;   /* 半角字符占 1 列 */
+            p += 1;
+        } else {
+            width += 2;   /* 全角字符占 2 列 */
+            p += step;    /* 按编码实际字节数跳过 */
+        }
+    }
+    return width;
+}
+
+/* 输出字符串，并用空格补齐到指定显示列宽（等价于按“列”生效的 %-Ns） */
+static void printPadded(const char *s, int width) {
+    int used;
+    int i;
+
+    if (s == NULL) s = "";
+    fputs(s, stdout);
+    used = displayWidth(s);
+    for (i = used; i < width; i++) {
+        putchar(' ');
+    }
+}
+
+/* 安全读一行：去掉换行符，并丢弃超出缓冲区长度的残余字符 */
+static void readInput(char *buf, int size) {
+    int c;
+
+    if (buf == NULL || size <= 0) return;
+
+    if (fgets(buf, size, stdin) == NULL) {
+        buf[0] = '\0';   /* 读到 EOF，按空串处理 */
+        return;
+    }
+
+    if (strchr(buf, '\n') == NULL) {
+        /* 行太长，缓冲区没装下换行符：把这一行剩下的字符读掉 */
+        while ((c = getchar()) != '\n' && c != EOF) {
+            /* 丢弃 */
+        }
+    } else {
+        buf[strcspn(buf, "\n")] = '\0';
+    }
+}
 
 /* ===================== 3.1 创建链表节点 =====================
  * 功能：为新歌曲申请一个链表节点，数据填好、next 置空
@@ -190,9 +261,111 @@ int deleteSongFromList(ListNode **head, const char *name) {
 }
 
 
+/* ===================== 3.5 显示所有歌曲 =====================
+ * 功能：把链表里所有歌曲按表格打印出来
+ * 入参：head —— 链表头指针
+ * 返回：无
+ * 改进点：原文用 printf("%-30s") 直接排版，中文一定错位；
+ *         这里改用 printPadded 按“显示列宽”补齐，中英文都能对齐。
+ */
+void displayAllSongs(ListNode *head) {
+    ListNode *current;
+    int index = 1;
+    char num[16];
+
+    printf("\n================ 歌曲列表 ================\n");
+
+    if (head == NULL) {
+        printf("（列表为空）\n");
+        printf("==========================================\n\n");
+        return;
+    }
+
+    /* 表头：6 列序号 + 32 列名称 + 22 列歌手 + 30 列专辑 */
+    printPadded("序号", 6);
+    printPadded("歌曲名称", 32);
+    printPadded("歌手", 22);
+    printPadded("专辑", 30);
+    printf("\n");
+    printf("--------------------------------------------------------------------\n");
+
+    for (current = head; current != NULL; current = current->next) {
+        snprintf(num, sizeof(num), "%d", index++);
+        printPadded(num, 6);
+        printPadded(current->song.name, 32);
+        printPadded(current->song.artist, 22);
+        printPadded(current->song.album, 30);
+        printf("\n");
+    }
+
+    printf("--------------------------------------------------------------------\n");
+    printf("共 %d 首歌曲\n\n", index - 1);
+}
+
+/* ===================== 3.6 修改歌曲信息 =====================
+ * 功能：按名称找到歌曲，逐项修改名称 / 歌手 / 专辑
+ * 入参：head —— 链表头指针（只改节点内的数据，不需要动指针本身，
+ *       所以这里用一级指针即可，原文用 ListNode* 也是对的）
+ *       name —— 要修改的歌曲名称
+ * 返回：1 修改成功；0 未找到或入参非法
+ * 改进点：原文只实现了“名称”一项，歌手和专辑用注释省略了，这里补齐三项；
+ *         输入统一走 readInput，超长输入不会污染下一次读取。
+ */
+int modifySongInList(ListNode *head, const char *name) {
+    ListNode *node;
+    char buf[256];
+
+    if (name == NULL) return 0;
+
+    node = findSongInList(head, name);
+    if (node == NULL) {
+        printf("未找到歌曲 \"%s\"！\n", name);
+        return 0;
+    }
+
+    printf("\n当前歌曲信息：\n");
+    printf("  名称：%s\n", node->song.name);
+    printf("  歌手：%s\n", node->song.artist);
+    printf("  专辑：%s\n", node->song.album);
+    printf("（直接回车表示保持原值）\n\n");
+
+    printf("新名称：");
+    readInput(buf, sizeof(buf));
+    if (buf[0] != '\0') {
+        if (strlen(buf) >= MAX_NAME_LEN) {
+            printf("  提示：名称超过 %d 字节，已截断保存\n", MAX_NAME_LEN - 1);
+        }
+        strncpy(node->song.name, buf, MAX_NAME_LEN - 1);
+        node->song.name[MAX_NAME_LEN - 1] = '\0'; /* 保证结尾有 '\0' */
+    }
+
+    printf("新歌手：");
+    readInput(buf, sizeof(buf));
+    if (buf[0] != '\0') {
+        if (strlen(buf) >= MAX_ARTIST_LEN) {
+            printf("  提示：歌手名超过 %d 字节，已截断保存\n", MAX_ARTIST_LEN - 1);
+        }
+        strncpy(node->song.artist, buf, MAX_ARTIST_LEN - 1);
+        node->song.artist[MAX_ARTIST_LEN - 1] = '\0';
+    }
+
+    printf("新专辑：");
+    readInput(buf, sizeof(buf));
+    if (buf[0] != '\0') {
+        if (strlen(buf) >= MAX_ALBUM_LEN) {
+            printf("  提示：专辑名超过 %d 字节，已截断保存\n", MAX_ALBUM_LEN - 1);
+        }
+        strncpy(node->song.album, buf, MAX_ALBUM_LEN - 1);
+        node->song.album[MAX_ALBUM_LEN - 1] = '\0';
+    }
+
+    printf("修改完成！\n");
+    return 1;
+}
+
 /* ===================== 阶段自测 main =====================
  * 文档要求：每写完一段就编译测试。
- * 这里验证 3.1 ~ 3.4：建节点、挂节点、查节点、删节点。
+ * 这里验证 3.1 ~ 3.6：建节点、挂节点、查节点、删节点、显示、修改。
  * 该自测 main 在第 8 阶段整合时会被正式主程序替换。
  */
 int main(void) {
@@ -251,8 +424,26 @@ int main(void) {
     found = findSongInList(NULL, "晴天");
     printf("空链表查找：%s\n", found == NULL ? "返回 NULL，符合预期" : "异常");
 
+    /* ---------- 测试 3.5：显示所有歌曲（表格对齐） ---------- */
+    printf("\n---------- 测试 3.5：显示所有歌曲 ----------\n");
+    displayAllSongs(songList);
+
+    /* ---------- 测试 3.5：空链表也不该崩 ---------- */
+    displayAllSongs(NULL);
+
+    /* ---------- 测试 3.6：修改歌曲信息 ---------- */
+    printf("---------- 测试 3.6：修改 \"七里香\" ----------\n");
+    printf("说明：接下来三行直接回车=保持原值，输入新内容=改写\n\n");
+    modifySongInList(songList, "七里香");
+
+    /* 改完再显示一次，确认三项都被改写 */
+    displayAllSongs(songList);
+
+    /* ---------- 测试 3.6：修改不存在的歌 ---------- */
+    modifySongInList(songList, "不存在的歌");
+
     /* ---------- 测试 3.4：删除头节点 ---------- */
-    printf("\n---------- 删除测试 ----------\n");
+    printf("\n---------- 测试 3.4：删除 ----------\n");
     deleteSongFromList(&songList, "晴天");
     printf("删完头节点后链表首元素：%s\n",
            songList == NULL ? "空" : songList->song.name);
@@ -278,7 +469,7 @@ int main(void) {
         free(temp);
     }
 
-    printf("\n第 1 阶段 + 第 2 阶段 + 第 3 阶段（至 3.4）测试完成，内存已释放。\n");
+    printf("\n第 1 阶段 + 第 2 阶段 + 第 3 阶段（至 3.6）测试完成，内存已释放。\n");
 
     return 0;
 }

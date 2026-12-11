@@ -4,7 +4,7 @@
 
 本仓库源自飞书文档《C版本-音乐播放器实现步骤》，在原文的步骤框架上补全了缺失代码、修正了若干逻辑问题，并做了实际编译与运行验证。
 
-> **当前进度**：按教程分阶段推进，源码现处于 **第 1 阶段 + 第 2 阶段 + 第 3 阶段（3.1 ~ 3.4：建节点、尾插、按名查找、按名删除）**，已编译运行通过。
+> **当前进度**：按教程分阶段推进，源码现处于 **第 1 阶段 + 第 2 阶段 + 第 3 阶段（3.1 ~ 3.6：建节点、尾插、按名查找、按名删除、显示列表、修改信息）**，已在 Windows gcc 下编译运行通过。
 > 完整功能版（链表/队列/栈全部操作 + 菜单主循环）保留在 Git 历史提交 `2e20446`，需要时执行 `git show 2e20446:dianachengstructurehomework.c` 即可取回。
 
 ## 目录结构
@@ -26,6 +26,12 @@ Windows + MinGW（gcc）：
 cd D:\music-play
 gcc dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
 .\dianachengstructurehomework.exe
+```
+
+若用的是 Code::Blocks 自带的 MinGW（gcc 4.9.2，TDM 版），它的 `mingw32\bin\as.exe` 有问题（启动即报 0xC000007B），需要显式指向 `bin` 目录，让 gcc 用另一个可用的汇编器：
+
+```powershell
+gcc -B "C:/Program Files (x86)/CodeBlocks/MinGW/bin/" dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
 ```
 
 Linux / macOS 或不想让中文按 GBK 输出时：
