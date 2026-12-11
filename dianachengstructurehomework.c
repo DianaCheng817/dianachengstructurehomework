@@ -2,8 +2,8 @@
  * dianachengstructurehomework.c
  * 音乐播放器（C 版）—— 按《C版本-音乐播放器实现步骤》分阶段实现
  *
- * 当前进度：第 1、2 阶段 + 第 3 阶段（3.1 ~ 3.6） + 第 4 阶段（4.1 ~ 4.5） + 第 6 阶段（6.1 ~ 6.3）
- * 第 5 阶段（播放历史）：实现方式待确认（链表栈 / 两个队列模拟栈）
+ * 当前进度：第 1、2 阶段 + 第 3 阶段（3.1 ~ 3.6） + 第 4 阶段（4.1 ~ 4.5） + 第 5 阶段（5.1 ~ 5.5） + 第 6 阶段（6.1 ~ 6.3）
+ * 第 5 阶段（播放历史）：用“两个队列模拟一个栈”实现（替代文档的链式栈写法）
  *
  * 1.1 创建项目文件 / 源文件
  * 1.2 头文件
@@ -11,13 +11,27 @@
  * 2.1 Song                     歌曲信息
  * 2.2 ListNode                 链表节点（歌曲列表）
  * 2.3 QueueNode + Queue        队列（播放队列）
- * 2.4 StackNode + Stack        栈（播放历史）
+ * 2.4 Stack                    栈（播放历史，由两个 Queue 模拟）
  * 3.1 createListNode           创建链表节点
  * 3.2 addSongToList            在链表末尾添加歌曲
  * 3.3 findSongInList           根据名称查找歌曲
  * 3.4 deleteSongFromList       根据名称删除歌曲
  * 3.5 displayAllSongs          显示所有歌曲（按显示列宽对齐，见 3.0 说明）
  * 3.6 modifySongInList         修改歌曲信息（名称/歌手/专辑三项都改）
+ * 4.1 initQueue                初始化队列
+ * 4.2 enqueue                  入队（加入播放队列）
+ * 4.3 dequeue                  出队（播放下一首）
+ * 4.4 displayQueue             显示播放队列
+ * 4.5 clearQueue               清空队列
+ * 5.1 initStack                初始化栈（两个队列都初始化）
+ * 5.2 push                     入栈：记录一次播放
+ * 5.3 pop                      出栈：撤销最近一条记录
+ * 5.3b peekStack               取栈顶不弹出
+ * 5.4 displayStack             显示播放历史（最新在最上面）
+ * 5.5 clearStack               清空栈
+ * 6.1 inputSong                键盘输入歌曲信息
+ * 6.2 getListLength            获取歌曲数量
+ * 6.3 getRandomSong/shuffleQueue  随机播放与打乱播放队列
  *
  * 编译（Windows + MinGW）：
  *   gcc dianachengstructurehomework.c -o dianachengstructurehomework.exe -fexec-charset=GBK
@@ -62,15 +76,19 @@ typedef struct {
     int size;         /* 队列大小 */
 } Queue;
 
-/* ===================== 2.4 栈节点与栈（播放历史） ===================== */
-typedef struct StackNode {
-    Song song;
-    struct StackNode *next;
-} StackNode;
-
+/* ===================== 2.4 栈（播放历史） =====================
+ * 说明：文档原文用“链式栈”（StackNode + top 指针）实现播放历史。
+ *       这里改为用 **两个队列模拟一个栈**：
+ *         数据队列 in  —— 所有元素按入栈顺序放在这里
+ *         中转队列 tmp —— 出栈时把 in 里除最后一个以外的元素搬过来
+ *       两队列栈的关键：入栈 = in 入队；出栈 = 把 in 中前 n-1 个
+ *       搬到 tmp，剩下那个就是栈顶，取走后交换 in 与 tmp。
+ *       （链表栈的原写法已弃用，需要对照可看 Git 历史提交 e652935）
+ */
 typedef struct {
-    StackNode *top; /* 栈顶指针 */
-    int size;       /* 栈大小 */
+    Queue in;    /* 数据队列：栈里的元素都在这 */
+    Queue tmp;   /* 中转队列：出栈 / 取栈顶时临时存放 */
+    int size;    /* 栈内元素个数，应始终等于 in.size */
 } Stack;
 
 /* ===================== 3.0 通用小工具 =====================
@@ -377,36 +395,64 @@ void initQueue(Queue *queue) {
     queue->size = 0;
 }
 
+/* ---- 内部静默版入队 / 出队 ----
+ * 只做结构操作、不打印任何提示。给第 5 阶段的“两个队列模拟栈”复用：
+ * 栈内部搬数据时如果也打印“已加入播放队列”，输出会一片混乱。
+ */
+static int enqueueQuiet(Queue *queue, Song song) {
+    QueueNode *newNode;
+
+    if (queue == NULL) return 0;
+
+    newNode = (QueueNode *)malloc(sizeof(QueueNode));
+    if (newNode == NULL) return 0;
+
+    newNode->song = song;
+    newNode->next = NULL;
+
+    if (queue->rear == NULL) {
+        queue->front = newNode;
+        queue->rear = newNode;
+    } else {
+        queue->rear->next = newNode;
+        queue->rear = newNode;
+    }
+
+    queue->size++;
+    return 1;
+}
+
+static int dequeueQuiet(Queue *queue, Song *song) {
+    QueueNode *temp;
+
+    if (queue == NULL || song == NULL) return 0;
+    if (queue->front == NULL) return 0;
+
+    temp = queue->front;
+    *song = temp->song;
+    queue->front = temp->next;
+    if (queue->front == NULL) {
+        queue->rear = NULL;
+    }
+
+    free(temp);
+    queue->size--;
+    return 1;
+}
+
 /* ===================== 4.2 入队（加入播放队列） =====================
  * 功能：把一首歌追加到队尾
  * 入参：queue —— 队列指针；song —— 要入队的歌曲
  * 返回：无
  */
 void enqueue(Queue *queue, Song song) {
-    QueueNode *newNode;
-
     if (queue == NULL) return;   /* 入参校验 */
 
-    newNode = (QueueNode *)malloc(sizeof(QueueNode));
-    if (newNode == NULL) {       /* 边界：内存不足 */
+    if (!enqueueQuiet(queue, song)) {   /* 边界：内存不足 */
         printf("内存分配失败，入队失败！\n");
         return;
     }
 
-    newNode->song = song;
-    newNode->next = NULL;
-
-    if (queue->rear == NULL) {
-        /* 空队列：新节点既是队头也是队尾 */
-        queue->front = newNode;
-        queue->rear = newNode;
-    } else {
-        /* 非空：挂到队尾后面，再更新队尾指针 */
-        queue->rear->next = newNode;
-        queue->rear = newNode;
-    }
-
-    queue->size++;
     printf("歌曲 \"%s\" 已加入播放队列（当前 %d 首）\n", song.name, queue->size);
 }
 
@@ -416,8 +462,6 @@ void enqueue(Queue *queue, Song song) {
  * 返回：1 出队成功；0 队列为空或入参非法
  */
 int dequeue(Queue *queue, Song *song) {
-    QueueNode *temp;
-
     if (queue == NULL || song == NULL) return 0;
 
     /* 边界：空队列，不能取 */
@@ -426,19 +470,7 @@ int dequeue(Queue *queue, Song *song) {
         return 0;
     }
 
-    temp = queue->front;      /* 暂存队头节点 */
-    *song = temp->song;       /* 把数据复制给调用方 */
-    queue->front = temp->next;/* 队头后移 */
-
-    /* 边界：取完最后一个元素后，队尾也要置空，否则成野指针 */
-    if (queue->front == NULL) {
-        queue->rear = NULL;
-    }
-
-    free(temp);               /* 释放出队节点 */
-    queue->size--;
-
-    return 1;
+    return dequeueQuiet(queue, song);
 }
 
 /* ===================== 4.4 显示播放队列 =====================
@@ -504,6 +536,181 @@ void clearQueue(Queue *queue) {
 
     queue->rear = NULL;
     queue->size = 0;
+}
+
+/* ===================== 第五阶段：两个队列模拟一个栈（播放历史） =====================
+ * 核心思路（面试常考）：
+ *   - 入栈 push：新元素直接进 in 队列的队尾 —— O(1)
+ *   - 出栈 pop ：in 里除最后一个以外，全部搬到 tmp；剩下的那个就是栈顶，
+ *                出队它就是“弹栈”，然后把 in 和 tmp 交换，让数据回到 in —— O(n)
+ *   - 栈是“后进先出”，而队列是“先进先出”，所以每次弹栈都要把队尾那个翻出来。
+ */
+
+/* ===================== 5.1 初始化栈 =====================
+ * 功能：把 in、tmp 两个队列都初始化，size 归零
+ */
+void initStack(Stack *stack) {
+    if (stack == NULL) return;
+
+    initQueue(&stack->in);
+    initQueue(&stack->tmp);
+    stack->size = 0;
+}
+
+/* ===================== 5.2 入栈（记录一次播放） =====================
+ * 功能：把刚播放的歌曲压入播放历史
+ * 返回：1 成功；0 失败
+ */
+int push(Stack *stack, Song song) {
+    if (stack == NULL) return 0;
+
+    if (!enqueueQuiet(&stack->in, song)) {
+        printf("内存分配失败，记录播放历史失败！\n");
+        return 0;
+    }
+
+    stack->size++;
+    return 1;
+}
+
+/* ===================== 5.3 出栈（撤销最近一次记录） =====================
+ * 功能：弹出最近一次播放记录，通过输出参数带回
+ * 返回：1 成功；0 历史为空或入参非法
+ */
+int pop(Stack *stack, Song *song) {
+    Song tempSong;
+    Queue swapped;
+    int i;
+
+    if (stack == NULL || song == NULL) return 0;
+
+    /* 边界：空栈 */
+    if (stack->size == 0) {
+        printf("播放历史为空！\n");
+        return 0;
+    }
+
+    /* 第 1 步：把 in 里前 size-1 个元素搬到 tmp */
+    for (i = 0; i < stack->size - 1; i++) {
+        if (!dequeueQuiet(&stack->in, &tempSong)) return 0;
+        if (!enqueueQuiet(&stack->tmp, tempSong)) return 0;
+    }
+
+    /* 第 2 步：in 里剩下的唯一元素就是栈顶，出队它即完成弹栈 */
+    if (!dequeueQuiet(&stack->in, song)) return 0;
+
+    /* 第 3 步：交换 in 与 tmp，让数据重新回到 in（此时 in 为空壳） */
+    swapped = stack->in;
+    stack->in = stack->tmp;
+    stack->tmp = swapped;
+
+    stack->size--;
+    return 1;
+}
+
+/* ===================== 5.3b 取栈顶但不弹出 =====================
+ * 功能：看一眼最近播放的是哪首，不改变历史
+ * 实现：借 tmp 把顺序翻一遍取出栈顶，再把所有元素搬回 in，保持顺序不变
+ * 返回：1 成功；0 历史为空
+ */
+int peekStack(Stack *stack, Song *song) {
+    Song tempSong;
+    int i;
+
+    if (stack == NULL || song == NULL) return 0;
+    if (stack->size == 0) {
+        printf("播放历史为空！\n");
+        return 0;
+    }
+
+    /* 前 size-1 个先寄存在 tmp */
+    for (i = 0; i < stack->size - 1; i++) {
+        if (!dequeueQuiet(&stack->in, &tempSong)) return 0;
+        if (!enqueueQuiet(&stack->tmp, tempSong)) return 0;
+    }
+
+    /* 取出栈顶 */
+    if (!dequeueQuiet(&stack->in, song)) return 0;
+
+    /* 还原顺序：先把 tmp 里的元素按原顺序搬回 in，再把栈顶补到队尾
+     * （顺序反了就会把历史的先后次序整体翻转，这是这类实现最容易踩的坑） */
+    while (dequeueQuiet(&stack->tmp, &tempSong)) {
+        enqueueQuiet(&stack->in, tempSong);
+    }
+    enqueueQuiet(&stack->in, *song);
+
+    return 1;
+}
+
+/* ===================== 5.4 显示播放历史（不删除） =====================
+ * 功能：按“最近播放在最上面”的顺序打印历史
+ * 说明：in 里存的是从旧到新，所以倒着遍历才是栈的顺序
+ */
+void displayStack(Stack *stack) {
+    QueueNode *current;
+    Song *songs;
+    int n;
+    int i;
+    char num[16];
+
+    printf("\n============= 播放历史 =============\n");
+
+    if (stack == NULL) {
+        printf("（栈指针为空）\n");
+        printf("====================================\n\n");
+        return;
+    }
+
+    n = stack->size;
+    if (n == 0) {
+        printf("（历史为空）\n");
+        printf("====================================\n\n");
+        return;
+    }
+
+    /* 先把 in 里的元素按 旧→新 抄进数组，再倒序打印 */
+    songs = (Song *)malloc((size_t)n * sizeof(Song));
+    if (songs == NULL) {
+        printf("内存分配失败，无法显示历史！\n");
+        return;
+    }
+
+    i = 0;
+    for (current = stack->in.front; current != NULL && i < n; current = current->next) {
+        songs[i++] = current->song;
+    }
+
+    printPadded("序号", 6);
+    printPadded("歌曲名称", 32);
+    printPadded("歌手", 22);
+    printPadded("专辑", 30);
+    printf("\n");
+    printf("--------------------------------------------------------------------\n");
+
+    for (i = n - 1; i >= 0; i--) {   /* 倒序：最后压入的在最上面 */
+        snprintf(num, sizeof(num), "%d", n - i);
+        printPadded(num, 6);
+        printPadded(songs[i].name, 32);
+        printPadded(songs[i].artist, 22);
+        printPadded(songs[i].album, 30);
+        printf("\n");
+    }
+
+    printf("--------------------------------------------------------------------\n");
+    printf("历史记录共 %d 条（最新在最上面）\n\n", n);
+
+    free(songs);
+}
+
+/* ===================== 5.5 清空栈 =====================
+ * 功能：释放两个队列里所有节点
+ */
+void clearStack(Stack *stack) {
+    if (stack == NULL) return;
+
+    clearQueue(&stack->in);
+    clearQueue(&stack->tmp);
+    stack->size = 0;
 }
 
 /* ===================== 6.1 输入歌曲信息 =====================
@@ -675,6 +882,7 @@ int main(void) {
     ListNode *current;
     ListNode *temp;
     Queue playQueue;           /* 播放队列 */
+    Stack playHistory;         /* 播放历史（两个队列模拟的栈） */
     int index;
     int i;
     Song song;
@@ -812,6 +1020,43 @@ int main(void) {
     printf("打乱后：");
     displayQueue(&playQueue);
 
+    /* ---------- 测试 5.1 ~ 5.5：两个队列模拟栈 ---------- */
+    printf("\n---------- 测试 5.1 ~ 5.5：播放历史（两队列模拟栈） ----------\n");
+    initStack(&playHistory);
+    printf("初始化后：in.size=%d, tmp.size=%d, size=%d\n",
+           playHistory.in.size, playHistory.tmp.size, playHistory.size);
+
+    /* 依次“播放”三首歌：晴天 → 七里香 → 夜曲 */
+    for (current = songList; current != NULL; current = current->next) {
+        push(&playHistory, current->song);
+        printf("记录播放：%s\n", current->song.name);
+    }
+    displayStack(&playHistory);
+
+    /* 取栈顶但不弹出，应仍是最后压入的“夜曲” */
+    if (peekStack(&playHistory, &song)) {
+        printf("peekStack 取到：%s（应为最后压入的），size 仍为 %d\n",
+               song.name, playHistory.size);
+    }
+
+    /* 连续出栈，验证 LIFO */
+    while (pop(&playHistory, &song)) {
+        printf("pop 弹出：%s\n", song.name);
+    }
+    printf("全部弹出后：size=%d，两队列都应为空\n", playHistory.size);
+
+    /* 边界：空栈出栈 */
+    if (!pop(&playHistory, &song)) {
+        printf("空栈出栈：返回 0，符合预期\n");
+    }
+
+    /* 再压两首，测 clearStack */
+    if (songList != NULL) push(&playHistory, songList->song);
+    if (songList != NULL && songList->next != NULL) push(&playHistory, songList->next->song);
+    clearStack(&playHistory);
+    printf("清空后：in.size=%d, tmp.size=%d, size=%d\n",
+           playHistory.in.size, playHistory.tmp.size, playHistory.size);
+
     /* ---------- 测试 6.1：键盘输入歌曲信息 ---------- */
     printf("请输入一首新歌（测试 6.1，输入内容会加入列表）：\n");
     song = inputSong();
@@ -834,6 +1079,15 @@ int main(void) {
 
     /* ---------- 测试 3.4：删除尾节点 ---------- */
     deleteSongFromList(&songList, "夜曲");
+
+    /* 3.6 的改名测试把“晴天”改成了别的名字，可能还留有一条，这里一并删掉 */
+    while (songList != NULL) {
+        char lastName[MAX_NAME_LEN];
+        strncpy(lastName, songList->song.name, MAX_NAME_LEN - 1);
+        lastName[MAX_NAME_LEN - 1] = '\0';
+        deleteSongFromList(&songList, lastName);
+    }
+
     printf("全部删完后链表：%s\n", songList == NULL ? "空（符合预期）" : "非空（异常）");
 
     /* ---------- 测试 3.4：空链表删除 ---------- */
@@ -847,7 +1101,7 @@ int main(void) {
         free(temp);
     }
 
-    printf("\n第 1 ~ 4 阶段 + 第 6 阶段（至 6.3）测试完成，内存已释放。\n");
+    printf("\n第 1 ~ 6 阶段（至 6.3）测试完成，内存已释放。\n");
 
     return 0;
 }
