@@ -3,12 +3,15 @@
  * 模拟抖音评论系统 —— 按《模拟抖音评论系统实现》分阶段实现
  * 数据结构：多叉树（每个评论节点可以有任意多个子回复）
  *
- * 当前进度：第二、三阶段（3.1 ~ 3.3）
+ * 当前进度：第二 ~ 四阶段
  *   2.1 CommentNode    评论节点（多叉树节点）
  *   2.2 CommentSystem  评论系统（森林：多个主评论构成的树集合）
  *   3.1 createCommentNode  创建评论节点
  *   3.2 addReply           添加回复（realloc 扩容 + 深度限制）
  *   3.3 initCommentSystem / addRootComment  初始化系统与添加主评论
+ *   4.1 displayComment     前序遍历显示一棵评论树（带缩进）
+ *   4.2 postOrderTraverse  后序遍历（用函数指针，供释放/统计复用）
+ *   4.3 displayAllComments 显示整个森林
  *
  * 阶段规划：
  *   第一阶段  项目基础搭建 —— 源文件、头文件、常量宏
@@ -243,6 +246,92 @@ int addRootComment(CommentSystem *system, CommentNode *comment) {
     return 1;
 }
 
+/* ===================== 4.1 前序遍历：显示一棵评论树 =====================
+ * 功能：先打印当前评论，再递归打印它的所有回复（每深一层多缩进两格）
+ * 入参：node —— 子树根节点；indent —— 当前缩进层级（0 表示主评论）
+ * 返回：无
+ * 改进点：原文档只有一句 printf，看不出层次；这里加了树形连接符 "└"，
+ *         并在每行带上 ID / 点赞数，方便对照文档里的示例输出。
+ * 注意：indent 应当等于 node->depth（addReply 会自动维护 depth），
+ *       两者不一致说明树结构被手工改过，属于 bug 信号。
+ */
+void displayComment(CommentNode *node, int indent) {
+    int i;
+
+    if (node == NULL) return;
+
+    /* 递归保护：正常不会超过 MAX_DEPTH，超了说明树已损坏，直接停手 */
+    if (indent > MAX_DEPTH) {
+        printf("%*s（缩进超过最大深度，停止显示）\n", indent * 2, "");
+        return;
+    }
+
+    /* 打印缩进 + 连接符 */
+    printf("%*s", indent * 2, "");          /* 每层缩进 2 个空格 */
+    if (indent > 0) {
+        printf("└ ");
+    }
+
+    printf("[%s] %s（ID=%d，点赞=%d）\n",
+           node->author, node->content, node->id, node->likeCount);
+
+    /* 递归显示所有子评论（前序：先自己，再孩子） */
+    for (i = 0; i < node->childCount; i++) {
+        displayComment(node->children[i], indent + 1);
+    }
+}
+
+/* ===================== 4.2 后序遍历 =====================
+ * 功能：先递归处理所有子节点，最后处理当前节点
+ * 入参：node —— 子树根；visit —— 访问函数（函数指针，可复用做不同事）
+ * 返回：无
+ * 为什么要后序：释放内存时必须“先孩子后父亲”，否则父节点一释放，
+ *              就再也找不到孩子们了。
+ */
+void postOrderTraverse(CommentNode *node, void (*visit)(CommentNode *)) {
+    int i;
+
+    if (node == NULL || visit == NULL) return;
+
+    /* 先处理所有子节点 */
+    for (i = 0; i < node->childCount; i++) {
+        postOrderTraverse(node->children[i], visit);
+    }
+
+    /* 再处理当前节点 */
+    visit(node);
+}
+
+/* ===================== 4.3 显示所有评论 =====================
+ * 功能：遍历整个森林，把每条主评论及其回复按树形打印出来
+ * 入参：system —— 评论系统
+ * 返回：无
+ * 改进点：原文只判断 rootCount==0；这里额外处理 system 为 NULL 的情况，
+ *         并在末尾打印统计，方便测试时一眼看出总条数对不对。
+ */
+void displayAllComments(CommentSystem *system) {
+    int i;
+
+    if (system == NULL) {
+        printf("评论系统不存在！\n");
+        return;
+    }
+
+    if (system->rootCount == 0) {
+        printf("\n（暂无评论）\n");
+        return;
+    }
+
+    printf("\n============== 评论列表 ==============\n");
+    for (i = 0; i < system->rootCount; i++) {
+        printf("\n--- 主评论 %d ---\n", i + 1);
+        displayComment(system->rootComments[i], 0);
+    }
+    printf("\n--------------------------------------\n");
+    printf("共 %d 条主评论（总数统计在第七阶段实现）\n", system->rootCount);
+    printf("======================================\n\n");
+}
+
 /* ===================== 第三阶段自测入口 =====================
  * 3.1~3.3 完成后，用一个和文档示例一致的评论场景验证结构是否正确：
  *   主评论A ─ 回复A1 ─ 回复A1-1
@@ -273,33 +362,26 @@ static void printNode(const CommentNode *node) {
            node->childCount, node->childCapacity);
 }
 
-/* 简易结构检查：打印森林里每棵树的一层摘要（正式的树形显示在第四阶段实现） */
-static void printSystemSummary(const CommentSystem *system) {
-    int i;
-    int j;
+/* ===================== 第四阶段自测辅助 ===================== */
+static int g_visited = 0;   /* 统计后序遍历访问了多少个节点 */
 
-    if (system == NULL) return;
+static void visitCount(CommentNode *node) {
+    if (node != NULL) g_visited++;
+}
 
-    printf("\n[系统摘要] 主评论 %d 条，容量 %d，下一个可用 ID=%d\n",
-           system->rootCount, system->rootCapacity, system->nextId);
-
-    for (i = 0; i < system->rootCount; i++) {
-        CommentNode *root = system->rootComments[i];
-        printf("  主评论 #%d: [%d] %s / %s（回复 %d 条）\n",
-               i + 1, root->id, root->author, root->content, root->childCount);
-
-        for (j = 0; j < root->childCount; j++) {
-            CommentNode *child = root->children[j];
-            printf("    └ 回复 [%d] %s / %s（depth=%d，下属回复 %d 条）\n",
-                   child->id, child->author, child->content,
-                   child->depth, child->childCount);
-        }
+/* 后序释放：进入时孩子已全部释放，只需释放自己的 children 数组和自身 */
+static void visitFree(CommentNode *node) {
+    if (node == NULL) return;
+    if (node->children != NULL) {
+        free(node->children);
+        node->children = NULL;
     }
-    printf("\n");
+    free(node);
 }
 
 int main(void) {
     CommentSystem system;
+    CommentSystem emptySystem;
     CommentNode *a;
     CommentNode *a1;
     CommentNode *a1_1;
@@ -307,8 +389,9 @@ int main(void) {
     CommentNode *a2_1;
     CommentNode *b;
     CommentNode *tooDeep;
+    int i;
 
-    printf("============ 第二阶段 + 第三阶段（3.1~3.3）自测 ============\n");
+    printf("============ 第二 ~ 四阶段（3.1~3.3 + 4.1~4.3）自测 ============\n");
     printf("CommentNode 大小：%u 字节\n", (unsigned int)sizeof(CommentNode));
     printf("CommentSystem 大小：%u 字节\n", (unsigned int)sizeof(CommentSystem));
 
@@ -317,6 +400,12 @@ int main(void) {
     initCommentSystem(&system);
     printf("初始化后：rootCount=%d, rootCapacity=%d, nextId=%d\n",
            system.rootCount, system.rootCapacity, system.nextId);
+
+    /* ---------- 4.3 空系统显示 ---------- */
+    printf("\n---- 4.3 空系统显示 ----\n");
+    initCommentSystem(&emptySystem);
+    displayAllComments(&emptySystem);
+    displayAllComments(NULL);   /* NULL 也不该崩 */
 
     /* ---------- 3.1 创建节点 ---------- */
     printf("\n---- 3.1 创建评论节点 ----\n");
@@ -341,18 +430,14 @@ int main(void) {
     if (a != NULL && a2 != NULL)   addReply(a,  a2);     /* depth 1 */
     if (a2 != NULL && a2_1 != NULL) addReply(a2, a2_1);  /* depth 2 */
 
-    printSystemSummary(&system);
-
-    /* ---------- 3.2 深度限制：给 depth=2 的节点再加一层（depth 3，允许） ---------- */
-    printf("---- 深度限制测试 ----\n");
+    /* ---------- 3.2 深度限制 ---------- */
+    printf("\n---- 深度限制测试 ----\n");
     tooDeep = createCommentNode(system.nextId++, "第三层回复", "小孙");
     if (a1_1 != NULL && tooDeep != NULL) {
         printf("给 depth=2 的节点加回复（应成功，得到 depth=3）：\n");
         addReply(a1_1, tooDeep);
         printf("  该回复 depth=%d\n", tooDeep->depth);
     }
-
-    /* 现在 depth=3，再往下加就该被拒绝 */
     {
         CommentNode *fourth = createCommentNode(system.nextId++, "第四层，应被拒绝", "小周");
         if (fourth != NULL) {
@@ -360,37 +445,58 @@ int main(void) {
             if (!addReply(tooDeep, fourth)) {
                 printf("  被深度限制拒绝，符合预期\n");
             }
-            /* 没挂上去，节点还是孤立的，直接释放 */
-            free(fourth);
+            free(fourth);   /* 没挂上去，节点还是孤立的，直接释放 */
         }
     }
 
-    /* ---------- 应用场景：多个回复触发数组扩容 ---------- */
+    /* ---------- 3.2 扩容测试 ---------- */
     printf("\n---- 扩容测试：给 B 连续加 6 条回复（初始容量 %d）----\n",
            INIT_CHILDREN_CAPACITY);
-    {
-        int i;
-        for (i = 0; i < 6; i++) {
-            char text[64];
-            CommentNode *r;
-            snprintf(text, sizeof(text), "回复内容 %d", i + 1);
-            r = createCommentNode(system.nextId++, text, "路人");
-            if (r != NULL) addReply(b, r);
-        }
+    for (i = 0; i < 6; i++) {
+        char text[64];
+        CommentNode *r;
+        snprintf(text, sizeof(text), "回复内容 %d", i + 1);
+        r = createCommentNode(system.nextId++, text, "路人");
+        if (r != NULL && b != NULL) addReply(b, r);
+    }
+    if (b != NULL) {
         printf("B 现在有 %d 条回复，数组容量 %d\n", b->childCount, b->childCapacity);
     }
 
-    printSystemSummary(&system);
+    /* ---------- 4.1 + 4.3 树形显示 ---------- */
+    printf("\n---- 4.1 / 4.3 前序遍历显示整棵森林 ----\n");
+    displayAllComments(&system);
+
+    /* ---------- 4.2 后序遍历统计 ---------- */
+    printf("---- 4.2 后序遍历（统计节点数）----\n");
+    g_visited = 0;
+    for (i = 0; i < system.rootCount; i++) {
+        postOrderTraverse(system.rootComments[i], visitCount);
+    }
+    printf("后序遍历访问到 %d 个节点（1 条主评论 + 2 层回复 + 第三层 + B 的 6 条回复）\n",
+           g_visited);
 
     /* ---------- 非法入参 ---------- */
-    printf("---- 非法入参测试 ----\n");
+    printf("\n---- 非法入参测试 ----\n");
     printf("addReply(NULL, 节点)：%s\n",
            addReply(NULL, a1) == 0 ? "返回 0，符合预期" : "异常");
     printf("addRootComment(&system, NULL)：%s\n",
            addRootComment(&system, NULL) == 0 ? "返回 0，符合预期" : "异常");
+    printf("displayComment(NULL, 0)：");
+    displayComment(NULL, 0);
+    printf("直接返回，未崩溃\n");
 
-    printf("\n第二阶段 + 第三阶段（3.1~3.3）测试完成。\n");
-    printf("注意：树节点尚未释放，第四阶段（后序删除）实现后统一回收。\n");
+    /* ---------- 4.2 后序释放整棵森林 ---------- */
+    printf("\n---- 4.2 后序释放全部节点 ----\n");
+    for (i = 0; i < system.rootCount; i++) {
+        postOrderTraverse(system.rootComments[i], visitFree);
+    }
+    free(system.rootComments);
+    system.rootComments = NULL;
+    system.rootCount = 0;
+    system.rootCapacity = 0;
+    printf("全部节点已释放（先子后父，无内存泄漏）。\n");
 
+    printf("\n第二 ~ 四阶段（3.1~3.3 + 4.1~4.3）测试完成。\n");
     return 0;
 }

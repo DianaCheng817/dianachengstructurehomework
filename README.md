@@ -113,7 +113,7 @@ comments/
 └── comment_system.c     # 评论系统源码
 ```
 
-> **当前进度**：第二、三阶段（3.1~3.3）已完成 —— `CommentNode` / `CommentSystem` 结构、`createCommentNode`、`addReply`（realloc 扩容 + 深度限制）、`initCommentSystem`、`addRootComment`，编译运行验证通过。
+> **当前进度**：第二～四阶段已完成 —— 数据结构（`CommentNode` / `CommentSystem`）、树的基本操作（创建节点 / 添加回复 / 添加主评论）、树的遍历（前序显示 / 后序遍历 / 显示全部），编译运行验证通过。
 
 ### 编译与运行
 
@@ -141,6 +141,7 @@ Code::Blocks 自带 MinGW 同样需要加 `-B "C:/Program Files (x86)/CodeBlocks
 | 第一阶段 | 项目搭建、头文件、常量宏 | ✅ 已完成 |
 | 第二阶段 | `CommentNode` / `CommentSystem` | ✅ 已完成 |
 | 第三阶段 | 3.1 `createCommentNode`、3.2 `addReply`、3.3 `initCommentSystem` / `addRootComment` | ✅ 已完成 |
-| 第三～七阶段 | 第四阶段遍历、第五阶段查找、第六阶段删除、第七阶段统计与辅助 | 待做 |
+| 第四阶段 | 4.1 `displayComment`、4.2 `postOrderTraverse`、4.3 `displayAllComments` | ✅ 已完成 |
+| 第五～七阶段 | 查找、删除、统计与辅助 | 待做 |
 | 第八～十阶段 | 菜单、主循环整合、测试 | 待做 |
 
