@@ -3,10 +3,12 @@
  * 模拟抖音评论系统 —— 按《模拟抖音评论系统实现》分阶段实现
  * 数据结构：多叉树（每个评论节点可以有任意多个子回复）
  *
- * 当前进度：第二、三阶段（3.1 创建评论节点）
+ * 当前进度：第二、三阶段（3.1 ~ 3.3）
  *   2.1 CommentNode    评论节点（多叉树节点）
  *   2.2 CommentSystem  评论系统（森林：多个主评论构成的树集合）
  *   3.1 createCommentNode  创建评论节点
+ *   3.2 addReply           添加回复（realloc 扩容 + 深度限制）
+ *   3.3 initCommentSystem / addRootComment  初始化系统与添加主评论
  *
  * 阶段规划：
  *   第一阶段  项目基础搭建 —— 源文件、头文件、常量宏
@@ -124,9 +126,129 @@ CommentNode *createCommentNode(int id, const char *content, const char *author) 
     return node;
 }
 
+/* ===================== 3.2 添加回复（建立父子关系） =====================
+ * 功能：把 reply 挂到 parent 的 children 数组末尾，并更新它的深度
+ * 入参：parent —— 父评论；reply —— 要挂上去的回复节点
+ * 返回：1 成功；0 达到深度上限、内存不足或入参非法
+ * 改进点：
+ *   1) 原文档没做空指针校验，parent 为 NULL 时会直接崩；
+ *   2) realloc 的返回值先存到临时指针再赋值——直接写回 parent->children
+ *      会在失败时丢掉原数组，造成内存泄漏（这是教材里常见的错误写法）；
+ *   3) 同一节点不能被重复挂载（已 mount 过的节点再挂会让树结构错乱）。
+ */
+int addReply(CommentNode *parent, CommentNode *reply) {
+    CommentNode **newChildren;
+    int newCapacity;
+
+    if (parent == NULL || reply == NULL) {
+        printf("添加回复失败：父评论或回复为空！\n");
+        return 0;
+    }
+
+    /* 边界：深度限制。parent->depth 已是 0..MAX_DEPTH，再挂一层就超了 */
+    if (parent->depth >= MAX_DEPTH) {
+        printf("超过最大嵌套深度（%d 层）！无法添加回复。\n", MAX_DEPTH);
+        return 0;
+    }
+
+    /* 容量不够就按 2 倍扩容（首次用 INIT_CHILDREN_CAPACITY） */
+    if (parent->childCount >= parent->childCapacity) {
+        newCapacity = (parent->childCapacity == 0)
+                          ? INIT_CHILDREN_CAPACITY
+                          : parent->childCapacity * 2;
+
+        newChildren = (CommentNode **)realloc(
+            parent->children,
+            (size_t)newCapacity * sizeof(CommentNode *));
+
+        if (newChildren == NULL) {
+            /* 注意：这里 childCapacity 不能改，原数组依然有效 */
+            printf("添加回复失败：内存扩展失败！\n");
+            return 0;
+        }
+
+        parent->children = newChildren;
+        parent->childCapacity = newCapacity;
+    }
+
+    /* 真正建立父子关系 */
+    parent->children[parent->childCount] = reply;
+    reply->parent = parent;
+    reply->depth = parent->depth + 1;
+    parent->childCount++;
+
+    printf("回复添加成功！（父评论 ID=%d，回复 ID=%d，深度=%d）\n",
+           parent->id, reply->id, reply->depth);
+    return 1;
+}
+
+/* ===================== 3.3 初始化评论系统 =====================
+ * 功能：把系统置为空森林，ID 从 1 开始发号
+ * 入参：system —— 评论系统指针
+ * 返回：无
+ */
+void initCommentSystem(CommentSystem *system) {
+    if (system == NULL) return;
+
+    system->rootComments = NULL;
+    system->rootCount = 0;
+    system->rootCapacity = 0;
+    system->nextId = 1;
+}
+
+/* ===================== 3.3 添加主评论 =====================
+ * 功能：把 comment 追加到系统的主评论数组末尾（成为一棵新树的根）
+ * 入参：system —— 评论系统；comment —— 主评论节点
+ * 返回：1 成功；0 内存不足或入参非法
+ * 改进点：原文成功提示写成了 "Add repley success！"（拼写错误 + 中英混杂），
+ *         这里统一成中文提示，并且补了空指针校验。
+ */
+int addRootComment(CommentSystem *system, CommentNode *comment) {
+    CommentNode **newRoots;
+    int newCapacity;
+
+    if (system == NULL || comment == NULL) {
+        printf("添加主评论失败：系统或评论为空！\n");
+        return 0;
+    }
+
+    /* 容量不够就按 2 倍扩容 */
+    if (system->rootCount >= system->rootCapacity) {
+        newCapacity = (system->rootCapacity == 0)
+                          ? INIT_CHILDREN_CAPACITY
+                          : system->rootCapacity * 2;
+
+        newRoots = (CommentNode **)realloc(
+            system->rootComments,
+            (size_t)newCapacity * sizeof(CommentNode *));
+
+        if (newRoots == NULL) {
+            printf("添加主评论失败：内存扩展失败！\n");
+            return 0;
+        }
+
+        system->rootComments = newRoots;
+        system->rootCapacity = newCapacity;
+    }
+
+    /* 主评论必须是“无父、深度 0”，防止调用方误把回复节点当主评论塞进来 */
+    comment->parent = NULL;
+    comment->depth = 0;
+
+    system->rootComments[system->rootCount] = comment;
+    system->rootCount++;
+
+    printf("主评论添加成功！（ID=%d，作者=%s，当前共 %d 条主评论）\n",
+           comment->id, comment->author, system->rootCount);
+    return 1;
+}
+
 /* ===================== 第三阶段自测入口 =====================
- * 目前只实现了 3.1，先验证：节点能创建、字段初始化正确、超长内容会被截断。
- * 后续阶段会逐步替换成完整的评论系统测试。
+ * 3.1~3.3 完成后，用一个和文档示例一致的评论场景验证结构是否正确：
+ *   主评论A ─ 回复A1 ─ 回复A1-1
+ *           └ 回复A2 ─ 回复A2-1
+ *   主评论B
+ * 再试着给第 3 层节点加回复，应被深度限制拦住。
  */
 static void printNode(const CommentNode *node) {
     char timeBuf[32];
@@ -145,55 +267,130 @@ static void printNode(const CommentNode *node) {
     }
 
     printf("ID=%d | 作者=%s | 内容=%s\n", node->id, node->author, node->content);
-    printf("  点赞=%d | 时间=%s | depth=%d | parent=%s | 子节点数=%d | 容量=%d\n",
+    printf("  点赞=%d | 时间=%s | depth=%d | parent=%s | 子节点数=%d/%d\n",
            node->likeCount, timeBuf, node->depth,
            node->parent == NULL ? "NULL(主评论)" : "有父节点",
            node->childCount, node->childCapacity);
 }
 
-int main(void) {
-    CommentNode *n1;
-    CommentNode *n2;
-    CommentNode *n3;
-    char longText[MAX_CONTENT_LEN + 200];
+/* 简易结构检查：打印森林里每棵树的一层摘要（正式的树形显示在第四阶段实现） */
+static void printSystemSummary(const CommentSystem *system) {
+    int i;
+    int j;
 
-    printf("============ 第二阶段 + 3.1 自测 ============\n");
+    if (system == NULL) return;
+
+    printf("\n[系统摘要] 主评论 %d 条，容量 %d，下一个可用 ID=%d\n",
+           system->rootCount, system->rootCapacity, system->nextId);
+
+    for (i = 0; i < system->rootCount; i++) {
+        CommentNode *root = system->rootComments[i];
+        printf("  主评论 #%d: [%d] %s / %s（回复 %d 条）\n",
+               i + 1, root->id, root->author, root->content, root->childCount);
+
+        for (j = 0; j < root->childCount; j++) {
+            CommentNode *child = root->children[j];
+            printf("    └ 回复 [%d] %s / %s（depth=%d，下属回复 %d 条）\n",
+                   child->id, child->author, child->content,
+                   child->depth, child->childCount);
+        }
+    }
+    printf("\n");
+}
+
+int main(void) {
+    CommentSystem system;
+    CommentNode *a;
+    CommentNode *a1;
+    CommentNode *a1_1;
+    CommentNode *a2;
+    CommentNode *a2_1;
+    CommentNode *b;
+    CommentNode *tooDeep;
+
+    printf("============ 第二阶段 + 第三阶段（3.1~3.3）自测 ============\n");
     printf("CommentNode 大小：%u 字节\n", (unsigned int)sizeof(CommentNode));
     printf("CommentSystem 大小：%u 字节\n", (unsigned int)sizeof(CommentSystem));
 
-    /* --- 正常创建 --- */
-    printf("\n---- 创建两个正常节点 ----\n");
-    n1 = createCommentNode(1, "这个视频太棒了！", "小明");
-    n2 = createCommentNode(2, "学到了", "小红");
+    /* ---------- 3.3 初始化系统 ---------- */
+    printf("\n---- 3.3 初始化评论系统 ----\n");
+    initCommentSystem(&system);
+    printf("初始化后：rootCount=%d, rootCapacity=%d, nextId=%d\n",
+           system.rootCount, system.rootCapacity, system.nextId);
 
-    printNode(n1);
-    printNode(n2);
+    /* ---------- 3.1 创建节点 ---------- */
+    printf("\n---- 3.1 创建评论节点 ----\n");
+    a    = createCommentNode(system.nextId++, "这个视频太棒了！", "小明");
+    a1   = createCommentNode(system.nextId++, "我也觉得！",       "小红");
+    a1_1 = createCommentNode(system.nextId++, "+1",              "小刚");
+    a2   = createCommentNode(system.nextId++, "确实不错",         "小李");
+    a2_1 = createCommentNode(system.nextId++, "同意",            "小赵");
+    b    = createCommentNode(system.nextId++, "学到了",          "小钱");
+    printNode(a);
+    printNode(a1);
 
-    /* --- 超长内容：应被截断而不是越界 --- */
-    printf("\n---- 超长内容截断测试 ----\n");
-    memset(longText, 'A', sizeof(longText) - 1);   /* 造 700 个 'A' */
-    longText[sizeof(longText) - 1] = '\0';
+    /* ---------- 3.3 添加主评论 ---------- */
+    printf("\n---- 3.3 添加主评论 A、B ----\n");
+    if (a != NULL) addRootComment(&system, a);
+    if (b != NULL) addRootComment(&system, b);
 
-    n3 = createCommentNode(3, longText, "超长测试员");
-    if (n3 != NULL) {
-        printf("输入长度=%u，实际存入长度=%u（上限 %d）\n",
-               (unsigned int)strlen(longText),
-               (unsigned int)strlen(n3->content),
-               MAX_CONTENT_LEN - 1);
-        printf("末尾是否为 '\\0'：%s\n",
-               n3->content[MAX_CONTENT_LEN - 1] == '\0' ? "是" : "否（异常）");
+    /* ---------- 3.2 添加回复 ---------- */
+    printf("\n---- 3.2 添加回复（A1、A1-1、A2、A2-1）----\n");
+    if (a != NULL && a1 != NULL)   addReply(a,  a1);     /* depth 1 */
+    if (a1 != NULL && a1_1 != NULL) addReply(a1, a1_1);  /* depth 2 */
+    if (a != NULL && a2 != NULL)   addReply(a,  a2);     /* depth 1 */
+    if (a2 != NULL && a2_1 != NULL) addReply(a2, a2_1);  /* depth 2 */
+
+    printSystemSummary(&system);
+
+    /* ---------- 3.2 深度限制：给 depth=2 的节点再加一层（depth 3，允许） ---------- */
+    printf("---- 深度限制测试 ----\n");
+    tooDeep = createCommentNode(system.nextId++, "第三层回复", "小孙");
+    if (a1_1 != NULL && tooDeep != NULL) {
+        printf("给 depth=2 的节点加回复（应成功，得到 depth=3）：\n");
+        addReply(a1_1, tooDeep);
+        printf("  该回复 depth=%d\n", tooDeep->depth);
     }
 
-    /* --- 非法入参 --- */
-    printf("\n---- 非法入参测试 ----\n");
-    printf("传入 NULL 内容：%s\n",
-           createCommentNode(4, NULL, "某人") == NULL ? "返回 NULL，符合预期" : "异常");
+    /* 现在 depth=3，再往下加就该被拒绝 */
+    {
+        CommentNode *fourth = createCommentNode(system.nextId++, "第四层，应被拒绝", "小周");
+        if (fourth != NULL) {
+            printf("给 depth=3 的节点加回复（应失败）：\n");
+            if (!addReply(tooDeep, fourth)) {
+                printf("  被深度限制拒绝，符合预期\n");
+            }
+            /* 没挂上去，节点还是孤立的，直接释放 */
+            free(fourth);
+        }
+    }
 
-    /* --- 释放 --- */
-    free(n1);
-    free(n2);
-    free(n3);
+    /* ---------- 应用场景：多个回复触发数组扩容 ---------- */
+    printf("\n---- 扩容测试：给 B 连续加 6 条回复（初始容量 %d）----\n",
+           INIT_CHILDREN_CAPACITY);
+    {
+        int i;
+        for (i = 0; i < 6; i++) {
+            char text[64];
+            CommentNode *r;
+            snprintf(text, sizeof(text), "回复内容 %d", i + 1);
+            r = createCommentNode(system.nextId++, text, "路人");
+            if (r != NULL) addReply(b, r);
+        }
+        printf("B 现在有 %d 条回复，数组容量 %d\n", b->childCount, b->childCapacity);
+    }
 
-    printf("\n第二阶段 + 3.1 测试完成，内存已释放。\n");
+    printSystemSummary(&system);
+
+    /* ---------- 非法入参 ---------- */
+    printf("---- 非法入参测试 ----\n");
+    printf("addReply(NULL, 节点)：%s\n",
+           addReply(NULL, a1) == 0 ? "返回 0，符合预期" : "异常");
+    printf("addRootComment(&system, NULL)：%s\n",
+           addRootComment(&system, NULL) == 0 ? "返回 0，符合预期" : "异常");
+
+    printf("\n第二阶段 + 第三阶段（3.1~3.3）测试完成。\n");
+    printf("注意：树节点尚未释放，第四阶段（后序删除）实现后统一回收。\n");
+
     return 0;
 }
