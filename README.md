@@ -13,14 +13,15 @@
 
 本仓库源自飞书文档《C版本-音乐播放器实现步骤》，在原文的步骤框架上补全了缺失代码、修正了若干逻辑问题，并做了实际编译与运行验证。
 
-> **当前进度**：按教程分阶段推进，源码现处于 **第 1、2 阶段 + 第 3 阶段（3.1~3.7，含可选的按名称排序）+ 第 4 阶段（4.1~4.5 队列）+ 第 5 阶段（5.1~5.5：两队列模拟栈）+ 第 6 阶段（6.1~6.3：输入、长度、随机播放与洗牌）**。已在 Windows gcc 下编译运行通过。
-> 完整功能版（链表/队列/栈全部操作 + 菜单主循环）保留在 Git 历史提交 `2e20446`，需要时执行 `git show 2e20446:dianachengstructurehomework.c` 即可取回。
+> **当前进度**：第一～八阶段全部完成 —— 链表、队列、两队列模拟的栈、输入/随机等辅助功能、菜单与 `main` 主循环整合，已在 Windows gcc 下编译运行通过（`-Wall` 无警告）。
 
 ## 目录结构
 
 ```
 music-play/
-├── dianachengstructurehomework.c   # 完整可编译源码（课程作业文件）
+├── dianachengstructurehomework.c   # 课程设计 1：音乐播放器完整可编译源码
+├── comments/
+│   └── comment_system.c            # 课程设计 2：评论系统完整可编译源码
 ├── docs/
 │   └── ANALYSIS.md                 # 文档内容分析 + 发现的问题
 ├── .gitignore
@@ -113,7 +114,7 @@ comments/
 └── comment_system.c     # 评论系统源码
 ```
 
-> **当前进度**：第二～四阶段已完成 —— 数据结构（`CommentNode` / `CommentSystem`）、树的基本操作（创建节点 / 添加回复 / 添加主评论）、树的遍历（前序显示 / 后序遍历 / 显示全部），编译运行验证通过。
+> **当前进度**：第一～九阶段全部完成 —— 数据结构、树的基本操作、遍历、按 ID / 按作者查找、级联删除、计数/深度/点赞/输入辅助、菜单与 `main` 主循环整合，编译运行验证通过（`-Wall` 无警告）。
 
 ### 编译与运行
 
@@ -142,6 +143,9 @@ Code::Blocks 自带 MinGW 同样需要加 `-B "C:/Program Files (x86)/CodeBlocks
 | 第二阶段 | `CommentNode` / `CommentSystem` | ✅ 已完成 |
 | 第三阶段 | 3.1 `createCommentNode`、3.2 `addReply`、3.3 `initCommentSystem` / `addRootComment` | ✅ 已完成 |
 | 第四阶段 | 4.1 `displayComment`、4.2 `postOrderTraverse`、4.3 `displayAllComments` | ✅ 已完成 |
-| 第五～七阶段 | 查找、删除、统计与辅助 | 待做 |
-| 第八～十阶段 | 菜单、主循环整合、测试 | 待做 |
+| 第五阶段 | 5.1 `findCommentById` / `findCommentInSystem`、5.2 `findCommentsByAuthor` | ✅ 已完成 |
+| 第六阶段 | 6.1 `removeFromParent`、6.2 `deleteComment`、6.3 `deleteCommentFromSystem` | ✅ 已完成 |
+| 第七阶段 | 7.1 计数、7.2 `getTreeDepth`、7.3 `likeComment`、7.4 `inputCommentInfo` | ✅ 已完成 |
+| 第八阶段 | 8.1 `showMainMenu`、8.2 `showSearchMenu` | ✅ 已完成 |
+| 第九阶段 | `main` 主循环整合 | ✅ 已完成 |
 
