@@ -30,7 +30,7 @@
  *   4. blob 与工作区同步      —— 组长
  *   5. 命令层 init           —— 组长
  *   6. 命令层 add..status    —— 组员 B（只留 TODO 骨架）
- *   7. 命令层 branch..merge  —— 组员 C（只留 TODO 骨架）
+ *   7. 命令层 branch..merge  —— 组长已实现（原组员 C 的编码任务，组长承担）
  *   8. 远程命令（加分项）     —— 待定
  * ============================================================ */
 
@@ -96,6 +96,21 @@ static int setAdd(HashSet *s, const char *h)
     copyStr(s->items[s->count], HASH_LEN + 1, h);
     s->count++;
     return 0;
+}
+
+/* 计算提交哈希（消息|时间|父|合并父|盐），撞车自动换盐；B、C 都可以直接用 */
+static void computeCommitHash(Commit *c)
+{
+    char buf[MAX_MESSAGE_LEN + 128];
+    int attempt;
+
+    for (attempt = 0; attempt < 100; ++attempt) {
+        snprintf(buf, sizeof(buf), "%s|%ld|%s|%s|%d", c->message, c->timestamp,
+                 c->parent_hash[0] ? c->parent_hash : "-",
+                 c->merge_parent_hash[0] ? c->merge_parent_hash : "-", attempt);
+        computeHash(buf, c->hash);
+        if (!commitExists(c->hash)) break;
+    }
 }
 
 /* ==================== 1. 工具层 ==================== */
@@ -328,12 +343,16 @@ void normalizePath(char *path)
 
 void joinPath(char *out, size_t out_size, const char *dir, const char *name)
 {
+    char tmp[MAX_PATH_LEN * 2];
+
     if (!name || !name[0]) {
         copyStr(out, out_size, dir);
         return;
     }
-    snprintf(out, out_size, "%s%c%s", dir, SEP, name);
-    normalizePath(out);
+    /* 先拼到临时缓冲再拷出：允许 out 与 dir 是同一块内存（常见写法 joinPath(p, n, p, name)） */
+    snprintf(tmp, sizeof(tmp), "%s%c%s", dir, SEP, name);
+    normalizePath(tmp);
+    copyStr(out, out_size, tmp);
 }
 
 const char *pathBaseName(const char *path)
@@ -572,12 +591,11 @@ int loadCommit(const char *commit_hash, Commit *commit)
             if (nl) *nl = '\0';
             copyStr(commit->message, MAX_MESSAGE_LEN + 1, line + 8);
         } else if (strncmp(line, "files:", 6) == 0) {
-            commit->file_count = (int)strtol(line + 6, NULL, 10);
-            if (commit->file_count > MAX_FILES) commit->file_count = MAX_FILES;
+            /* 只是提示数量，真实数量以读到的 file: 行为准 */
+            commit->file_count = 0;
         } else if (strncmp(line, "file:", 5) == 0) {
             char *p = line + 5;
             char *nl;
-            if (commit->file_count < 0) commit->file_count = 0;
             if (commit->file_count >= MAX_FILES) continue;
             copyStr(commit->file_hashes[commit->file_count], HASH_LEN + 1, p);
             p += HASH_LEN;
@@ -995,7 +1013,8 @@ int gitletCommit(const char *message)
     /* TODO(B)：空暂存区 -> "No changes added to the commit."
      * 空消息 -> "Please enter a commit message."
      * 流程：继承 HEAD 的文件表 -> 应用 added（覆盖）/ removed（删除）
-     *       -> 计算 hash -> saveCommit -> 更新 branches/<当前分支> -> 清空暂存区 */
+     *       -> 填好 message/timestamp/parent_hash 后调用 computeCommitHash(c)
+     *       -> saveCommit -> 更新 branches/<当前分支> -> 清空暂存区 */
     return todoB("commit");
 }
 
@@ -1034,72 +1053,474 @@ int gitletStatus(void)
 
 /* ==================== 7. 命令层：组员 C ==================== */
 
-static int todoC(const char *cmd)
+static int resolveCommitId(const char *in, char *out)
 {
-    fprintf(stderr, "[TODO] gitlet %s is assigned to member C (not implemented yet).\n", cmd);
-    return -1;
+    char dir[MAX_PATH_LEN * 2];
+    char found[HASH_LEN + 1];
+    DIR *d;
+    struct dirent *e;
+    int hits = 0;
+    size_t len;
+
+    if (!in || !in[0]) return -1;
+    if (strlen(in) == HASH_LEN && commitExists(in)) {
+        copyStr(out, HASH_LEN + 1, in);
+        return 0;
+    }
+    len = strlen(in);
+    if (len > HASH_LEN) return -1;
+
+    gitletPath(dir, sizeof(dir), "commits");
+    d = opendir(dir);
+    if (!d) return -1;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        if (strlen(e->d_name) != HASH_LEN) continue;
+        if (strncmp(e->d_name, in, len) != 0) continue;
+        hits++;
+        if (hits == 1) copyStr(found, sizeof(found), e->d_name);
+    }
+    closedir(d);
+    if (hits != 1) return -1; /* 找不到或不唯一都算失败 */
+    copyStr(out, HASH_LEN + 1, found);
+    return 0;
+}
+
+/* 把某个提交的快照整体写回工作区（调用前应先 clearWorkingDirectory） */
+static int writeSnapshot(const Commit *c)
+{
+    int i;
+    for (i = 0; i < c->file_count; ++i) {
+        if (restoreBlobToFile(c->file_hashes[i], c->files[i]) != 0) return -1;
+    }
+    return 0;
+}
+
+/* 工作区里是否存在"不在 HEAD 快照里"的文件（会被 checkout 覆盖，属于危险操作） */
+static bool hasUntrackedFiles(void)
+{
+    static char files[MAX_FILES][MAX_PATH_LEN];
+    Commit *head;
+    int n, i;
+    bool danger = false;
+
+    n = getWorkingFiles(files, MAX_FILES);
+    if (n <= 0) return false;
+    head = (Commit *)malloc(sizeof(Commit));
+    if (!head) return true;
+    if (getHeadCommit(head) != 0) {
+        free(head);
+        return n > 0;
+    }
+    for (i = 0; i < n; ++i) {
+        if (commitFindFile(head, files[i]) < 0) {
+            danger = true;
+            break;
+        }
+    }
+    free(head);
+    return danger;
+}
+
+static void snapshotOverwrite(Commit *dst, int idx, const Commit *src, int sidx)
+{
+    copyStr(dst->files[idx], MAX_PATH_LEN, src->files[sidx]);
+    copyStr(dst->file_hashes[idx], HASH_LEN + 1, src->file_hashes[sidx]);
+}
+
+static int snapshotAppend(Commit *dst, const char *path, const char *hash)
+{
+    if (dst->file_count >= MAX_FILES) return -1;
+    copyStr(dst->files[dst->file_count], MAX_PATH_LEN, path);
+    copyStr(dst->file_hashes[dst->file_count], HASH_LEN + 1, hash);
+    dst->file_count++;
+    return 0;
+}
+
+static void snapshotRemove(Commit *dst, int idx)
+{
+    int i;
+    for (i = idx; i < dst->file_count - 1; ++i) {
+        copyStr(dst->files[i], MAX_PATH_LEN, dst->files[i + 1]);
+        copyStr(dst->file_hashes[i], HASH_LEN + 1, dst->file_hashes[i + 1]);
+    }
+    dst->file_count--;
+}
+
+/* 三方合并快照：以 base 为共同祖先，以当前分支为底，叠加给定分支的增/改/删
+ * 冲突（两边都改了同一个文件）按老师文档的简化策略取给定分支版本 */
+static void mergeSnapshots(const Commit *base, const Commit *cur, const Commit *giv, Commit *out)
+{
+    int i, j, g, k;
+
+    out->file_count = 0;
+    for (i = 0; i < cur->file_count; ++i) {
+        snapshotAppend(out, cur->files[i], cur->file_hashes[i]);
+    }
+
+    /* 1. 给定分支相对 base 的新增 / 修改 */
+    for (i = 0; i < giv->file_count; ++i) {
+        j = commitFindFile(base, giv->files[i]);
+        if (j >= 0 && strcmp(giv->file_hashes[i], base->file_hashes[j]) == 0) continue; /* 没改 */
+        g = commitFindFile(cur, giv->files[i]);
+        if (g >= 0) {
+            snapshotOverwrite(out, g, giv, i); /* 冲突或当前未改，都取给定版本 */
+        } else {
+            snapshotAppend(out, giv->files[i], giv->file_hashes[i]);
+        }
+    }
+
+    /* 2. 给定分支相对 base 的删除（当前分支改过该文件就保留当前版本） */
+    for (i = 0; i < base->file_count; ++i) {
+        if (commitFindFile(giv, base->files[i]) >= 0) continue;
+        g = commitFindFile(cur, base->files[i]);
+        if (g >= 0 && strcmp(cur->file_hashes[g], base->file_hashes[i]) != 0) continue;
+        k = commitFindFile(out, base->files[i]);
+        if (k >= 0) snapshotRemove(out, k);
+    }
+
+    /* 3. 当前分支相对 base 的删除，且给定分支没动过 -> 也删掉 */
+    for (i = 0; i < base->file_count; ++i) {
+        if (commitFindFile(cur, base->files[i]) >= 0) continue;
+        j = commitFindFile(giv, base->files[i]);
+        if (j >= 0 && strcmp(giv->file_hashes[j], base->file_hashes[i]) != 0) continue;
+        k = commitFindFile(out, base->files[i]);
+        if (k >= 0) snapshotRemove(out, k);
+    }
 }
 
 int gitletBranch(const char *branch_name)
 {
-    (void)branch_name;
-    /* TODO(C)：重名 -> "A branch with that name already exists."
-     * 否则在新分支文件里写当前 HEAD 哈希。 */
-    return todoC("branch");
+    Repository *repo;
+    Commit *head;
+    int rc = -1;
+
+    if (!branch_name || !branch_name[0] || strlen(branch_name) > MAX_NAME_LEN) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    repo = (Repository *)malloc(sizeof(Repository));
+    head = (Commit *)malloc(sizeof(Commit));
+    if (!repo || !head) goto gitletBranch_cleanup;
+
+    if (loadRepository(repo) != 0) goto gitletBranch_cleanup;
+    if (findBranch(repo, branch_name) >= 0) {
+        fprintf(stderr, "A branch with that name already exists.\n");
+    } else if (getHeadCommit(head) != 0) {
+        fprintf(stderr, "No commits yet.\n");
+    } else if (repo->branch_count >= MAX_BRANCHES) {
+        fprintf(stderr, "Too many branches.\n");
+    } else {
+        copyStr(repo->branches[repo->branch_count].name, MAX_NAME_LEN + 1, branch_name);
+        copyStr(repo->branches[repo->branch_count].head_hash, HASH_LEN + 1, head->hash);
+        repo->branch_count++;
+        if (saveRepository(repo) == 0) rc = 0;
+    }
+
+gitletBranch_cleanup:
+    free(repo);
+    free(head);
+    return rc;
 }
 
 int gitletRmBranch(const char *branch_name)
 {
-    (void)branch_name;
-    /* TODO(C)：不存在 -> "A branch with that name does not exist."
-     * 删除当前分支 -> "Cannot remove the current branch." */
-    return todoC("rm-branch");
+    Repository *repo;
+    int idx, i, rc = -1;
+
+    if (!branch_name || !branch_name[0]) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    repo = (Repository *)malloc(sizeof(Repository));
+    if (!repo) return -1;
+    if (loadRepository(repo) != 0) goto rm_branch_cleanup;
+
+    idx = findBranch(repo, branch_name);
+    if (idx < 0) {
+        fprintf(stderr, "A branch with that name does not exist.\n");
+    } else if (strcmp(branch_name, repo->current_branch) == 0) {
+        fprintf(stderr, "Cannot remove the current branch.\n");
+    } else {
+        for (i = idx; i < repo->branch_count - 1; ++i) {
+            repo->branches[i] = repo->branches[i + 1];
+        }
+        repo->branch_count--;
+        if (saveRepository(repo) == 0) rc = 0;
+    }
+
+rm_branch_cleanup:
+    free(repo);
+    return rc;
 }
 
 int gitletCheckoutBranch(const char *branch_name)
 {
-    (void)branch_name;
-    /* TODO(C)：不存在 -> "No such branch: <name>."
-     * 已在当前分支 -> "No need to checkout the current branch."
-     * 会被覆盖的未跟踪文件 -> "There is an untracked file in the way; delete it, or add and commit it first."
-     * 否则：clearWorkingDirectory() -> 用目标分支快照 restoreBlobToFile() -> 切换 current_branch */
-    return todoC("checkout <branch>");
+    Repository *repo;
+    Commit *target;
+    int idx, rc = -1;
+
+    if (!branch_name || !branch_name[0]) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    repo = (Repository *)malloc(sizeof(Repository));
+    target = (Commit *)malloc(sizeof(Commit));
+    if (!repo || !target) goto checkout_branch_cleanup;
+
+    if (loadRepository(repo) != 0) goto checkout_branch_cleanup;
+    idx = findBranch(repo, branch_name);
+    if (idx < 0) {
+        fprintf(stderr, "No such branch: %s.\n", branch_name);
+    } else if (strcmp(branch_name, repo->current_branch) == 0) {
+        fprintf(stderr, "No need to checkout the current branch.\n");
+    } else if (loadCommit(repo->branches[idx].head_hash, target) != 0) {
+        fprintf(stderr, "Failed to load branch commit.\n");
+    } else if (repo->staging.added_count > 0 || repo->staging.removed_count > 0) {
+        fprintf(stderr, "There is an untracked file in the way; delete it, or add and commit it first.\n");
+    } else if (hasUntrackedFiles()) {
+        fprintf(stderr, "There is an untracked file in the way; delete it, or add and commit it first.\n");
+    } else if (clearWorkingDirectory() != 0) {
+        fprintf(stderr, "Failed to clean working directory.\n");
+    } else if (writeSnapshot(target) != 0) {
+        fprintf(stderr, "Failed to restore working directory.\n");
+    } else {
+        repo->staging.added_count = 0;
+        repo->staging.removed_count = 0;
+        copyStr(repo->current_branch, MAX_NAME_LEN + 1, branch_name);
+        if (saveRepository(repo) == 0) rc = 0;
+    }
+
+checkout_branch_cleanup:
+    free(repo);
+    free(target);
+    return rc;
 }
 
 int gitletCheckoutFile(const char *commit_id, const char *filepath)
 {
-    (void)commit_id;
-    (void)filepath;
-    /* TODO(C)：commit 不存在 -> "No commit with that id exists."
-     * 文件不在该提交 -> "File does not exist in that commit."
-     * 只覆盖工作区文件，不改暂存区。 */
-    return todoC("checkout <commit> -- <file>");
+    Commit *c;
+    char full[HASH_LEN + 1];
+    int idx, rc = -1;
+
+    if (!commit_id || !filepath) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    c = (Commit *)malloc(sizeof(Commit));
+    if (!c) return -1;
+
+    if (resolveCommitId(commit_id, full) != 0) {
+        fprintf(stderr, "No commit with that id exists.\n");
+    } else if (loadCommit(full, c) != 0) {
+        fprintf(stderr, "No commit with that id exists.\n");
+    } else {
+        idx = commitFindFile(c, filepath);
+        if (idx < 0) {
+            fprintf(stderr, "File does not exist in that commit.\n");
+        } else if (restoreBlobToFile(c->file_hashes[idx], filepath) == 0) {
+            rc = 0;
+        } else {
+            fprintf(stderr, "Failed to restore file.\n");
+        }
+    }
+    free(c);
+    return rc;
 }
 
 int gitletCheckoutHeadFile(const char *filepath)
 {
-    (void)filepath;
-    /* TODO(C)：从 HEAD 快照恢复单个文件到工作区；不在快照里 -> "File does not exist in that commit." */
-    return todoC("checkout -- <file>");
+    Commit *head;
+    int idx, rc = -1;
+
+    if (!filepath) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    head = (Commit *)malloc(sizeof(Commit));
+    if (!head) return -1;
+
+    if (getHeadCommit(head) != 0) {
+        fprintf(stderr, "No commits yet.\n");
+    } else {
+        idx = commitFindFile(head, filepath);
+        if (idx < 0) {
+            fprintf(stderr, "File does not exist in that commit.\n");
+        } else if (restoreBlobToFile(head->file_hashes[idx], filepath) == 0) {
+            rc = 0;
+        } else {
+            fprintf(stderr, "Failed to restore file.\n");
+        }
+    }
+    free(head);
+    return rc;
 }
 
 int gitletReset(const char *commit_id)
 {
-    (void)commit_id;
-    /* TODO(C)：不存在 -> "No commit with that id exists."
-     * 否则：当前分支指针改指向该提交 -> clearWorkingDirectory() -> 写回该提交快照 -> 清空暂存区；
-     * 未跟踪文件要保留（先收集再排除）。 */
-    return todoC("reset");
+    static char files[MAX_FILES][MAX_PATH_LEN];
+    Repository *repo;
+    Commit *target;
+    Commit *cur;
+    char full[HASH_LEN + 1];
+    bool hasHead;
+    int n, i, idx, rc = -1;
+
+    if (!commit_id) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    repo = (Repository *)malloc(sizeof(Repository));
+    target = (Commit *)malloc(sizeof(Commit));
+    cur = (Commit *)malloc(sizeof(Commit));
+    if (!repo || !target || !cur) goto reset_cleanup;
+
+    if (resolveCommitId(commit_id, full) != 0) {
+        fprintf(stderr, "No commit with that id exists.\n");
+        goto reset_cleanup;
+    }
+    if (loadCommit(full, target) != 0) {
+        fprintf(stderr, "No commit with that id exists.\n");
+        goto reset_cleanup;
+    }
+
+    /* 未跟踪文件（既不在 HEAD 也不在目标快照里）保留；其余 tracked 文件删掉后按目标快照重写 */
+    n = getWorkingFiles(files, MAX_FILES);
+    hasHead = getHeadCommit(cur) == 0;
+    for (i = 0; i < n; ++i) {
+        if (commitFindFile(target, files[i]) >= 0 ||
+            (hasHead && commitFindFile(cur, files[i]) >= 0)) {
+            deleteFile(files[i]);
+        }
+    }
+    if (writeSnapshot(target) != 0) {
+        fprintf(stderr, "Failed to restore working directory.\n");
+        goto reset_cleanup;
+    }
+
+    if (loadRepository(repo) != 0) { fprintf(stderr, "Failed to load repository.\n"); goto reset_cleanup; }
+    idx = findBranch(repo, repo->current_branch);
+    if (idx < 0) {
+        fprintf(stderr, "Current branch is missing.\n");
+        goto reset_cleanup;
+    }
+    copyStr(repo->branches[idx].head_hash, HASH_LEN + 1, full);
+    repo->staging.added_count = 0;
+    repo->staging.removed_count = 0;
+    if (saveRepository(repo) == 0) rc = 0;
+    else fprintf(stderr, "Failed to save repository.\n");
+
+reset_cleanup:
+    free(repo);
+    free(target);
+    free(cur);
+    return rc;
 }
 
 int gitletMerge(const char *branch_name)
 {
-    (void)branch_name;
-    /* TODO(C)：前置检查：分支不存在 / 合并自己 / 目标已是当前分支祖先 / 有未提交改动
-     * 三种正常情况：already up to date（不产生提交）、fast-forward（"Current branch fast-forwarded."）、
-     * 真合并（双父提交，消息 "Merged <branch> into <current>."；冲突按简化实现处理）。
-     * 可用 isAncestor() / findCommonAncestor() 完成判定。 */
-    return todoC("merge");
+    Repository *repo;
+    Commit *cur, *giv, *base, *result;
+    char msg[MAX_MESSAGE_LEN + 1];
+    int idx, fidx, rc = -1;
+
+    if (!branch_name || !branch_name[0]) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    repo = (Repository *)malloc(sizeof(Repository));
+    cur = (Commit *)malloc(sizeof(Commit));
+    giv = (Commit *)malloc(sizeof(Commit));
+    base = (Commit *)malloc(sizeof(Commit));
+    result = (Commit *)malloc(sizeof(Commit));
+    if (!repo || !cur || !giv || !base || !result) goto merge_cleanup;
+
+    if (loadRepository(repo) != 0) goto merge_cleanup;
+
+    idx = findBranch(repo, branch_name);
+    if (idx < 0) {
+        fprintf(stderr, "A branch with that name does not exist.\n");
+        goto merge_cleanup;
+    }
+    if (strcmp(branch_name, repo->current_branch) == 0) {
+        fprintf(stderr, "Cannot merge a branch with itself.\n");
+        goto merge_cleanup;
+    }
+    if (hasUncommittedChanges()) {
+        fprintf(stderr, "There is an untracked file in the way; delete it, or add and commit it first.\n");
+        goto merge_cleanup;
+    }
+    if (getHeadCommit(cur) != 0) {
+        fprintf(stderr, "No commits yet.\n");
+        goto merge_cleanup;
+    }
+    if (loadCommit(repo->branches[idx].head_hash, giv) != 0) {
+        fprintf(stderr, "Failed to load branch commit.\n");
+        goto merge_cleanup;
+    }
+
+    /* 情况 1：目标已经是当前分支的祖先，什么都不用做 */
+    if (isAncestor(giv->hash, cur->hash)) {
+        fprintf(stdout, "Given branch is an ancestor of the current branch.\n");
+        rc = 0;
+        goto merge_cleanup;
+    }
+
+    /* 情况 2：当前分支是目标的祖先 —— 快进 */
+    if (isAncestor(cur->hash, giv->hash)) {
+        if (clearWorkingDirectory() != 0 || writeSnapshot(giv) != 0) {
+            fprintf(stderr, "Failed to restore working directory.\n");
+            goto merge_cleanup;
+        }
+        fidx = findBranch(repo, repo->current_branch);
+        copyStr(repo->branches[fidx].head_hash, HASH_LEN + 1, giv->hash);
+        repo->staging.added_count = 0;
+        repo->staging.removed_count = 0;
+        if (saveRepository(repo) == 0) {
+            fprintf(stdout, "Current branch fast-forwarded.\n");
+            rc = 0;
+        }
+        goto merge_cleanup;
+    }
+
+    /* 情况 3：真合并 —— 三方合并 + 双父提交 */
+    memset(base, 0, sizeof(*base));
+    if (findCommonAncestor(cur->hash, giv->hash, base->hash) != 0 ||
+        loadCommit(base->hash, base) != 0) {
+        fprintf(stderr, "Failed to find the split point.\n");
+        goto merge_cleanup;
+    }
+
+    memset(result, 0, sizeof(*result));
+    mergeSnapshots(base, cur, giv, result);
+    snprintf(msg, sizeof(msg), "Merged %s into %s.", branch_name, repo->current_branch);
+    copyStr(result->message, MAX_MESSAGE_LEN + 1, msg);
+    copyStr(result->parent_hash, HASH_LEN + 1, cur->hash);
+    copyStr(result->merge_parent_hash, HASH_LEN + 1, giv->hash);
+    result->timestamp = (long)time(NULL);
+    computeCommitHash(result);
+
+    if (saveCommit(result) != 0) {
+        fprintf(stderr, "Failed to save merge commit.\n");
+        goto merge_cleanup;
+    }
+    if (clearWorkingDirectory() != 0 || writeSnapshot(result) != 0) {
+        fprintf(stderr, "Failed to restore working directory.\n");
+        goto merge_cleanup;
+    }
+    fidx = findBranch(repo, repo->current_branch);
+    copyStr(repo->branches[fidx].head_hash, HASH_LEN + 1, result->hash);
+    repo->staging.added_count = 0;
+    repo->staging.removed_count = 0;
+    if (saveRepository(repo) == 0) rc = 0;
+
+merge_cleanup:
+    free(repo);
+    free(cur);
+    free(giv);
+    free(base);
+    free(result);
+    return rc;
 }
 
 /* ==================== 8. 远程命令（加分项） ==================== */
@@ -1179,3 +1600,6 @@ int copyBlob(const char *blob_hash, const char *target_gitlet_dir)
     fprintf(stderr, "[TODO] copyBlob is an extra-credit helper.\n");
     return -1;
 }
+
+
+

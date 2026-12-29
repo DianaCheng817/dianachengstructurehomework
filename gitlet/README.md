@@ -20,11 +20,11 @@
 | `gitlet init` | 组长 | ✅ 已实现 |
 | `gitlet_main.c` 命令解析与分发 | 组长 | ✅ 已完成 |
 | `add` `rm` `commit` `log` `global-log` `find` `status` | **组员 B** | ⬜ 待实现（骨架已留 TODO） |
-| `branch` `rm-branch` `checkout×3` `reset` `merge` | **组员 C** | ⬜ 待实现（骨架已留 TODO） |
+| `branch` `rm-branch` `checkout×3` `reset` `merge` | **组长**（原组员 C 的编码任务） | ✅ 已实现并自测（40 项） |
 | 远程命令 `add-remote` `push` `fetch` `pull` | 加分项 | ⬜ 主体完成后再做 |
 | 实验报告（`doc/`） | 全员，组长统稿 | ⬜ 未开始 |
 
-**底座自测结果：29 项全部通过，`-Wall -Wextra` 零警告。**
+**自测结果：底座 29 项 + 分支线 40 项，全部通过；`-Wall -Wextra` 零警告。**
 
 ---
 
@@ -37,7 +37,8 @@ gitlet/
 ├── gitlet_main.c         命令行解析与分发（组长）
 ├── Makefile
 ├── tests/
-│   └── base_selftest.c   底座自测（29 项）
+│   ├── base_selftest.c   底座自测（29 项）
+│   └── cmd_c_selftest.c  分支线命令自测（40 项）
 ├── doc/                  实验报告（按老师模板，交付时必须放这里）
 └── README.md
 ```
@@ -68,9 +69,12 @@ make            # 等价于 gcc -std=c11 -Wall -Wextra -O2 -o gitlet gitlet_main
 ```powershell
 gcc -B "C:/Program Files (x86)/CodeBlocks/MinGW/bin/" -std=c11 -Wall -Wextra -o selftest.exe tests/base_selftest.c gitlet.c
 .\selftest.exe
+
+gcc -B "C:/Program Files (x86)/CodeBlocks/MinGW/bin/" -std=c11 -Wall -Wextra -o selftest_c.exe tests/cmd_c_selftest.c gitlet.c
+.\selftest_c.exe
 ```
 
-> 自测会在当前目录新建 `_selftest_tmp/`（里面再建一个 `.gitlet`），跑完不会自动删，可以手动清掉。
+> 两套自测都会在当前目录新建临时目录（`_selftest_tmp/`、`_selftest_c_tmp/`），里面再建 `.gitlet`，跑完不会自动删，可以手动清掉。
 
 ---
 
@@ -162,13 +166,13 @@ rm <路径>
 | `global-log` | B | 用 `listAllCommits` 全量输出（时间从新到旧） |
 | `find <msg>` | B | 命中输出 `Found` 行；无命中 → `Found no commit with that message.`（并返回非 0） |
 | `status` | B | 三段各自按字典序：`=== Branches ===`（当前分支前加 `*`）、`=== Staged Files ===`、`=== Removed Files ===` |
-| `branch <name>` | C | 重名 → `A branch with that name already exists.` |
-| `rm-branch <name>` | C | 不存在 → `A branch with that name does not exist.`；删当前分支 → `Cannot remove the current branch.` |
-| `checkout <branch>` | C | 不存在 → `No such branch: <name>.`；已在该分支 → `No need to checkout the current branch.`；会被覆盖的未跟踪文件 → `There is an untracked file in the way; delete it, or add and commit it first.` |
-| `checkout -- <file>` | C | 从 HEAD 快照恢复；不在快照 → `File does not exist in that commit.` |
-| `checkout <commit> -- <file>` | C | 提交不存在 → `No commit with that id exists.`；文件不在该提交 → `File does not exist in that commit.`；**不动暂存区** |
-| `reset <commit>` | C | 提交不存在 → `No commit with that id exists.`；分支指针改指向 → 清工作区 → 写回快照 → 清暂存区；**未跟踪文件要保留** |
-| `merge <branch>` | C | 前置：分支不存在 / 合并自己 / 目标已是当前祖先（`Given branch is an ancestor of the current branch.`）/ 有未提交改动。正常三种：已是最新（不产生提交）、快进（`Current branch fast-forwarded.`）、真合并（双父提交，消息 `Merged <branch> into <current>.`；冲突按简化实现并在报告里说明） |
+| `branch <name>` | 组长 ✅ | 重名 → `A branch with that name already exists.` |
+| `rm-branch <name>` | 组长 ✅ | 不存在 → `A branch with that name does not exist.`；删当前分支 → `Cannot remove the current branch.` |
+| `checkout <branch>` | 组长 ✅ | 不存在 → `No such branch: <name>.`；已在该分支 → `No need to checkout the current branch.`；会被覆盖的未跟踪文件 → `There is an untracked file in the way; delete it, or add and commit it first.` |
+| `checkout -- <file>` | 组长 ✅ | 从 HEAD 快照恢复；不在快照 → `File does not exist in that commit.` |
+| `checkout <commit> -- <file>` | 组长 ✅ | 提交不存在 → `No commit with that id exists.`；文件不在该提交 → `File does not exist in that commit.`；**不动暂存区** |
+| `reset <commit>` | 组长 ✅ | 提交不存在 → `No commit with that id exists.`；分支指针改指向 → 清工作区 → 写回快照 → 清暂存区；**未跟踪文件要保留** |
+| `merge <branch>` | 组长 ✅ | 前置：分支不存在 / 合并自己 / 目标已是当前祖先（`Given branch is an ancestor of the current branch.`）/ 有未提交改动。正常三种：已是最新（不产生提交）、快进（`Current branch fast-forwarded.`）、真合并（双父提交，消息 `Merged <branch> into <current>.`；冲突按简化实现并在报告里说明） |
 | `add-remote` `rm-remote` `push` `fetch` `pull` | 待定（加分项） | 路径一律用正斜杠，程序内自行转系统分隔符；重名远程报 `A remote with that name already exists.` |
 
 ---
@@ -177,11 +181,13 @@ rm <路径>
 
 | 角色 | 负责范围 | 必须交付 |
 |---|---|---|
-| **组长**（f25011102） | 接口、工具层、仓库层、提交序列化、图算法、blob 同步、`init`、`main`、构建、集成验收、Git 管理、报告统稿（需求/数据结构/算法/接口四章） | 本 README + 可编译底座 + 自测全绿 + 最终仓库地址 |
-| **组员 B** | `add` `rm` `commit` `log` `global-log` `find` `status`（`gitlet.c` 第 6 区） | 7 个命令全部跑通 + 错误文案一致 + 报告"命令实现"章节（自己的部分） |
-| **组员 C** | `branch` `rm-branch` `checkout×3` `reset` `merge`（第 7 区） | 7 个命令跑通 + merge 三情况 + 测试用例表 + 报告（自己的部分 + 测试章节 + 总结/分工）+ 答辩或讲解视频 |
+| **组长**（f25011102） | 接口、工具层、仓库层、提交序列化、图算法、blob 同步、`init`、`main`、**分支与历史改写 7 个命令**（branch / rm-branch / checkout×3 / reset / merge）、构建、集成验收、Git 管理、报告统稿（需求/数据结构/算法/接口四章） | 本 README + 可编译工程 + 两套自测全绿 + 最终仓库地址 |
+| **组员 B** | `add` `rm` `commit` `log` `global-log` `find` `status`（`gitlet.c` 第 6 区） | 7 个命令全部跑通 + 错误文案一致 + 自测 + 报告"命令实现"章节（自己的部分） |
+| **组员 C** | 不再承担编码：**实验报告**（命令实现里 merge/checkout/reset 的说明、测试与运行结果、总结与分工）+ **独立复核**组长写的分支线 + **答辩或讲解视频** | 报告后半 + 用例表（实跑截图）+ 答辩/视频 |
 
-**交接顺序（别等）**：组长已把接口、格式、算法全部交付 → B 先做 `init/add/commit`（D2 晚必须能两次连续提交）→ C 才能造测试仓库做 `checkout/reset/merge`；C 的 `merge` 依赖组长的 `findCommonAncestor`（已完成，可直接用）。
+**为什么这样分**：组长不参加答辩，所以把答辩同学原来那条编码线（分支/合并/checkout/reset，全项目最容易出错的一段）自己接了，让 C 专心做报告与答辩准备 —— 报告要讲清 merge，答辩也要讲 merge，C 把两份活打通更省时间；B 的提交线保持不动。
+
+**交接顺序（别等）**：接口、格式、算法、分支线命令组长已全部交付 → B 只需做 `add/commit` 一条主链（D2 晚必须能两次连续提交）；C 拿到可运行工程后直接按 README 第 5 节逐条验收并截图写报告。
 
 **协作纪律**：① 接口冻结后改签名先问组长；② 只改自己负责的分区；③ 每天合并进 `main` 且保证能编译；④ 提交信息写清"谁 + 做了什么"。
 
@@ -194,3 +200,4 @@ rm <路径>
 - `readdir` 返回顺序未定义：`log` / `global-log` **必须**用 `listAllCommits`（按时间排序）或沿父子链遍历，不能直接拿目录顺序输出。
 - Windows 下路径分隔符是 `\`，所有内部路径统一过 `normalizePath`；规格里的远程路径用 `/`。
 - `Commit` / `Repository` 必须 `malloc`，见 4.1 的内存提醒。
+

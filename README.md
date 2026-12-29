@@ -159,7 +159,7 @@ Code::Blocks 自带 MinGW 同样需要加 `-B "C:/Program Files (x86)/CodeBlocks
 
 C 语言实现的简化版 Git（原型 UC Berkeley CS61B Project 2），链表（提交链）+ 树（分支与合并）+ 哈希（内容寻址）+ 数组（文件列表）。三人组作业，组长负责接口、底座层、图算法、命令解析与集成。
 
-> **当前进度**：组长份额已完成 —— 接口冻结、工具层/仓库层/提交序列化/图算法/blob 同步全部实现，底座自测 29 项全绿，`init` 与 20+ 命令解析可用；`add`/`commit`/`log`/`status` 等由组员 B 实现，`branch`/`checkout`/`reset`/`merge` 由组员 C 实现，`gitlet.c` 中已按负责人留好 TODO 骨架。实验报告在 `gitlet/doc/`。
+> **当前进度**：接口冻结，工具层/仓库层/提交序列化/图算法/blob 同步全部实现；`init`、命令解析、以及分支与历史改写全组命令（`branch`/`rm-branch`/`checkout×3`/`reset`/`merge`）均已实现，两套自测（底座 29 项 + 分支线 40 项）全绿；仅剩 `add`/`rm`/`commit`/`log`/`global-log`/`find`/`status` 由组员 B 按 TODO 骨架补全，组员 C 负责实验报告与答辩。实验报告在 `gitlet/doc/`。
 
 编译运行、`.gitlet` 磁盘格式、每条命令的规定文案与三人分工见 [`gitlet/README.md`](gitlet/README.md)。
 
