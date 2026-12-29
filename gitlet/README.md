@@ -19,12 +19,12 @@
 | blob 与工作区同步（`saveBlobFromFile` / `restoreBlobToFile` / `clearWorkingDirectory` / `hasUncommittedChanges`） | 组长 | ✅ 已完成并自测 |
 | `gitlet init` | 组长 | ✅ 已实现 |
 | `gitlet_main.c` 命令解析与分发 | 组长 | ✅ 已完成 |
-| `add` `rm` `commit` `log` `global-log` `find` `status` | **组员 B** | ⬜ 待实现（骨架已留 TODO） |
+| `add` `rm` `commit` `log` `global-log` `find` `status` | **组员 B** | ✅ 已由组员 B 实现并自测（提交 `c5e5109`，25+ 项全绿） |
 | `branch` `rm-branch` `checkout×3` `reset` `merge` | **组长**（原组员 C 的编码任务） | ✅ 已实现并自测（40 项） |
 | 远程命令 `add-remote` `push` `fetch` `pull` | 加分项 | ⬜ 主体完成后再做 |
 | 实验报告（`doc/`） | 全员，组长统稿 | ⬜ 未开始 |
 
-**自测结果：底座 29 项 + 分支线 40 项，全部通过；`-Wall -Wextra` 零警告。**
+**自测结果：三套自测全部通过（底座 29 项 + 提交线 25+ 项 + 分支线 40 项）；主程序 `-Wall -Wextra` 零警告（`tests/cmd_b_selftest.c` 有一处 `fileno` 隐式声明警告，仅警告不影响结果）。**
 
 ---
 
