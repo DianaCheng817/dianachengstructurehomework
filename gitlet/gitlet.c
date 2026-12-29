@@ -978,77 +978,487 @@ int gitletInit(void)
 /* ==================== 6. 命令层：组员 B ==================== */
 
 /*
- * 以下是留给组员 B 的函数骨架。写代码时请保留函数名与签名，
- * 只替换 return 语句，并在实现前先读完 README 的“命令行为与文案”一节。
+ * 组员 B 负责的 7 个命令：add / rm / commit / log / global-log / find / status。
  * 统一要求：成功返回 0；任何失败都 fprintf(stderr, ...) 后返回 -1。
+ * Commit / Repository 体积超过 200 KB，一律 malloc，禁止放栈上。
  */
 
-static int todoB(const char *cmd)
+/* 打印单条提交的 log 块（log 与 global-log 共用） */
+static void printCommitLog(const Commit *c)
 {
-    fprintf(stderr, "[TODO] gitlet %s is assigned to member B (not implemented yet).\n", cmd);
-    return -1;
+    time_t t = (time_t)c->timestamp;
+    struct tm *lt = localtime(&t);
+    char timestr[64];
+
+    if (lt != NULL) {
+        strftime(timestr, sizeof(timestr), "%a %b %d %H:%M:%S %Y", lt);
+    } else {
+        copyStr(timestr, sizeof(timestr), "unknown");
+    }
+    fprintf(stdout, "===\n");
+    fprintf(stdout, "commit %s\n", c->hash);
+    fprintf(stdout, "Date: %s\n", timestr);
+    if (c->merge_parent_hash[0] != '\0') {
+        fprintf(stdout, "Merge: %s %s\n", c->parent_hash, c->merge_parent_hash);
+    }
+    fprintf(stdout, "%s\n\n", c->message);
+}
+
+/* 分配 listAllCommits 所需的二维哈希数组 */
+static char (*allocCommitHashes(int cap))[HASH_LEN + 1]
+{
+    return (char (*)[HASH_LEN + 1])malloc((size_t)cap * (size_t)(HASH_LEN + 1));
+}
+
+/* qsort 比较器：字符串指针按字典序 */
+static int cmpStrPtr(const void *a, const void *b)
+{
+    const char *sa = *(const char *const *)a;
+    const char *sb = *(const char *const *)b;
+    return strcmp(sa, sb);
+}
+
+/* 删除暂存区 added 数组中下标 idx 的条目 */
+static void stagingRemoveAdded(StagingArea *st, int idx)
+{
+    int i;
+    for (i = idx; i < st->added_count - 1; ++i) {
+        copyStr(st->added_files[i], MAX_PATH_LEN, st->added_files[i + 1]);
+        copyStr(st->added_hashes[i], HASH_LEN + 1, st->added_hashes[i + 1]);
+    }
+    st->added_count--;
+}
+
+/* 删除暂存区 removed 数组中下标 idx 的条目 */
+static void stagingRemoveRemoved(StagingArea *st, int idx)
+{
+    int i;
+    for (i = idx; i < st->removed_count - 1; ++i) {
+        copyStr(st->removed_files[i], MAX_PATH_LEN, st->removed_files[i + 1]);
+    }
+    st->removed_count--;
+}
+
+/* 删除提交快照中下标 idx 的文件 */
+static void snapshotRemoveFile(Commit *c, int idx)
+{
+    int i;
+    for (i = idx; i < c->file_count - 1; ++i) {
+        copyStr(c->files[i], MAX_PATH_LEN, c->files[i + 1]);
+        copyStr(c->file_hashes[i], HASH_LEN + 1, c->file_hashes[i + 1]);
+    }
+    c->file_count--;
 }
 
 int gitletAdd(const char *filepath)
 {
-    (void)filepath;
-    /* TODO(B)：文件不存在 -> "File does not exist."
-     * 否则 saveBlobFromFile() 拿哈希，写入 staging.added_*（同名覆盖），
-     * 若该文件在 removed_* 里则从 removed 中删掉。 */
-    return todoB("add");
+    Repository *repo;
+    char path[MAX_PATH_LEN];
+    char blob_hash[HASH_LEN + 1];
+    int aidx, ridx, rc = -1;
+
+    if (!filepath || !filepath[0]) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    if (!repoExists()) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        return -1;
+    }
+    copyStr(path, sizeof(path), filepath);
+    normalizePath(path);
+    if (!fileExists(path)) {
+        fprintf(stderr, "File does not exist.\n");
+        return -1;
+    }
+    if (saveBlobFromFile(path, blob_hash) != 0) {
+        fprintf(stderr, "Failed to save blob.\n");
+        return -1;
+    }
+
+    repo = (Repository *)malloc(sizeof(Repository));
+    if (!repo) return -1;
+    if (loadRepository(repo) != 0) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        goto add_cleanup;
+    }
+
+    /* 写入 staging.added_*，同名覆盖 */
+    aidx = stagingHasAdded(&repo->staging, path);
+    if (aidx >= 0) {
+        copyStr(repo->staging.added_hashes[aidx], HASH_LEN + 1, blob_hash);
+        copyStr(repo->staging.added_files[aidx], MAX_PATH_LEN, path);
+    } else {
+        if (repo->staging.added_count >= MAX_FILES) {
+            fprintf(stderr, "Too many staged files.\n");
+            goto add_cleanup;
+        }
+        copyStr(repo->staging.added_files[repo->staging.added_count], MAX_PATH_LEN, path);
+        copyStr(repo->staging.added_hashes[repo->staging.added_count], HASH_LEN + 1, blob_hash);
+        repo->staging.added_count++;
+    }
+
+    /* 若该文件在 removed_* 里则摘掉 */
+    ridx = stagingHasRemoved(&repo->staging, path);
+    if (ridx >= 0) {
+        stagingRemoveRemoved(&repo->staging, ridx);
+    }
+
+    if (saveRepository(repo) != 0) {
+        fprintf(stderr, "Failed to save repository.\n");
+        goto add_cleanup;
+    }
+    rc = 0;
+
+add_cleanup:
+    free(repo);
+    return rc;
 }
 
 int gitletRm(const char *filepath)
 {
-    (void)filepath;
-    /* TODO(B)：在 added_* 里 -> 直接删掉该条目；
-     * 在 HEAD 快照里且未 staged -> 记入 removed_*；
-     * 两者都不是 -> "No reason to remove the file." */
-    return todoB("rm");
+    Repository *repo;
+    Commit *head;
+    char path[MAX_PATH_LEN];
+    int aidx, ridx, hidx, rc = -1;
+
+    if (!filepath || !filepath[0]) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    if (!repoExists()) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        return -1;
+    }
+    copyStr(path, sizeof(path), filepath);
+    normalizePath(path);
+
+    repo = (Repository *)malloc(sizeof(Repository));
+    head = (Commit *)malloc(sizeof(Commit));
+    if (!repo || !head) goto rm_cleanup;
+    if (loadRepository(repo) != 0) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        goto rm_cleanup;
+    }
+
+    aidx = stagingHasAdded(&repo->staging, path);
+    if (aidx >= 0) {
+        /* 已 staged：撤销该暂存条目，并删除工作区文件 */
+        stagingRemoveAdded(&repo->staging, aidx);
+        ridx = stagingHasRemoved(&repo->staging, path);
+        if (ridx >= 0) stagingRemoveRemoved(&repo->staging, ridx);
+        if (deleteFile(path) != 0) {
+            fprintf(stderr, "Failed to remove file.\n");
+            goto rm_cleanup;
+        }
+    } else {
+        ridx = stagingHasRemoved(&repo->staging, path);
+        hidx = (getHeadCommit(head) == 0) ? commitFindFile(head, path) : -1;
+        if (hidx < 0 || ridx >= 0) {
+            fprintf(stderr, "No reason to remove the file.\n");
+            goto rm_cleanup;
+        }
+        if (repo->staging.removed_count >= MAX_FILES) {
+            fprintf(stderr, "Too many removed files.\n");
+            goto rm_cleanup;
+        }
+        copyStr(repo->staging.removed_files[repo->staging.removed_count], MAX_PATH_LEN, path);
+        repo->staging.removed_count++;
+        if (deleteFile(path) != 0) {
+            fprintf(stderr, "Failed to remove file.\n");
+            goto rm_cleanup;
+        }
+    }
+
+    if (saveRepository(repo) != 0) {
+        fprintf(stderr, "Failed to save repository.\n");
+        goto rm_cleanup;
+    }
+    rc = 0;
+
+rm_cleanup:
+    free(repo);
+    free(head);
+    return rc;
 }
 
 int gitletCommit(const char *message)
 {
-    (void)message;
-    /* TODO(B)：空暂存区 -> "No changes added to the commit."
-     * 空消息 -> "Please enter a commit message."
-     * 流程：继承 HEAD 的文件表 -> 应用 added（覆盖）/ removed（删除）
-     *       -> 填好 message/timestamp/parent_hash 后调用 computeCommitHash(c)
-     *       -> saveCommit -> 更新 branches/<当前分支> -> 清空暂存区 */
-    return todoB("commit");
+    Repository *repo;
+    Commit *parent;
+    Commit *c;
+    int bidx, i, idx, rc = -1;
+
+    if (!repoExists()) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        return -1;
+    }
+    repo = (Repository *)malloc(sizeof(Repository));
+    parent = (Commit *)malloc(sizeof(Commit));
+    c = (Commit *)malloc(sizeof(Commit));
+    if (!repo || !parent || !c) goto commit_cleanup;
+    memset(c, 0, sizeof(*c));
+
+    if (loadRepository(repo) != 0) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        goto commit_cleanup;
+    }
+    if (repo->staging.added_count == 0 && repo->staging.removed_count == 0) {
+        fprintf(stderr, "No changes added to the commit.\n");
+        goto commit_cleanup;
+    }
+    if (!message || !message[0]) {
+        fprintf(stderr, "Please enter a commit message.\n");
+        goto commit_cleanup;
+    }
+
+    /* 继承父提交的快照 */
+    if (getHeadCommit(parent) == 0) {
+        copyStr(c->parent_hash, HASH_LEN + 1, parent->hash);
+        for (i = 0; i < parent->file_count && c->file_count < MAX_FILES; ++i) {
+            copyStr(c->files[c->file_count], MAX_PATH_LEN, parent->files[i]);
+            copyStr(c->file_hashes[c->file_count], HASH_LEN + 1, parent->file_hashes[i]);
+            c->file_count++;
+        }
+    }
+
+    /* 应用 staged add（新增或覆盖） */
+    for (i = 0; i < repo->staging.added_count; ++i) {
+        idx = commitFindFile(c, repo->staging.added_files[i]);
+        if (idx >= 0) {
+            copyStr(c->file_hashes[idx], HASH_LEN + 1, repo->staging.added_hashes[i]);
+            copyStr(c->files[idx], MAX_PATH_LEN, repo->staging.added_files[i]);
+        } else if (c->file_count < MAX_FILES) {
+            copyStr(c->files[c->file_count], MAX_PATH_LEN, repo->staging.added_files[i]);
+            copyStr(c->file_hashes[c->file_count], HASH_LEN + 1, repo->staging.added_hashes[i]);
+            c->file_count++;
+        } else {
+            fprintf(stderr, "Too many files in commit.\n");
+            goto commit_cleanup;
+        }
+    }
+
+    /* 应用 staged rm（从快照中删除） */
+    for (i = 0; i < repo->staging.removed_count; ++i) {
+        idx = commitFindFile(c, repo->staging.removed_files[i]);
+        if (idx >= 0) snapshotRemoveFile(c, idx);
+    }
+
+    copyStr(c->message, MAX_MESSAGE_LEN + 1, message);
+    c->timestamp = (long)time(NULL);
+    computeCommitHash(c);
+
+    if (saveCommit(c) != 0) {
+        fprintf(stderr, "Failed to save commit.\n");
+        goto commit_cleanup;
+    }
+
+    bidx = findBranch(repo, repo->current_branch);
+    if (bidx < 0) {
+        if (repo->branch_count >= MAX_BRANCHES) {
+            fprintf(stderr, "Too many branches.\n");
+            goto commit_cleanup;
+        }
+        bidx = repo->branch_count++;
+        copyStr(repo->branches[bidx].name, MAX_NAME_LEN + 1, repo->current_branch);
+    }
+    copyStr(repo->branches[bidx].head_hash, HASH_LEN + 1, c->hash);
+    repo->staging.added_count = 0;
+    repo->staging.removed_count = 0;
+
+    if (saveRepository(repo) != 0) {
+        fprintf(stderr, "Failed to save repository.\n");
+        goto commit_cleanup;
+    }
+    rc = 0;
+
+commit_cleanup:
+    free(repo);
+    free(parent);
+    free(c);
+    return rc;
 }
 
 int gitletLog(void)
 {
-    /* TODO(B)：从 HEAD 沿 parent_hash 一直到根，格式：
-     * ===
-     * commit <hash>
-     * Date: <本地时间>
-     * <message>
-     * （合并提交在两父行之后加 "Merge: <父1> <父2>"），每条之间空一行 */
-    return todoB("log");
+    Commit *c;
+    char next[HASH_LEN + 1];
+    int rc = -1;
+
+    if (!repoExists()) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        return -1;
+    }
+    c = (Commit *)malloc(sizeof(Commit));
+    if (!c) return -1;
+    if (getHeadCommit(c) != 0) {
+        fprintf(stderr, "No commits yet.\n");
+        goto log_cleanup;
+    }
+
+    for (;;) {
+        printCommitLog(c);
+        if (!c->parent_hash[0]) break;
+        copyStr(next, sizeof(next), c->parent_hash);
+        if (loadCommit(next, c) != 0) {
+            fprintf(stderr, "Failed to load commit.\n");
+            goto log_cleanup;
+        }
+    }
+    rc = 0;
+
+log_cleanup:
+    free(c);
+    return rc;
 }
 
 int gitletGlobalLog(void)
 {
-    /* TODO(B)：用 listAllCommits() 拿到全部提交，按时间从新到旧逐条输出。 */
-    return todoB("global-log");
+    char (*hashes)[HASH_LEN + 1];
+    Commit *c;
+    int cap = 64, n, i, rc = -1;
+
+    if (!repoExists()) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        return -1;
+    }
+    c = (Commit *)malloc(sizeof(Commit));
+    hashes = allocCommitHashes(cap);
+    if (!c || !hashes) goto glog_cleanup;
+
+    for (;;) {
+        n = listAllCommits(hashes, cap);
+        if (n < 0) {
+            fprintf(stderr, "Failed to list commits.\n");
+            goto glog_cleanup;
+        }
+        if (n < cap || cap >= 100000) break;
+        {
+            int ncap = cap * 2;
+            char (*tmp)[HASH_LEN + 1] =
+                (char (*)[HASH_LEN + 1])realloc(hashes, (size_t)ncap * (size_t)(HASH_LEN + 1));
+            if (!tmp) goto glog_cleanup;
+            hashes = tmp;
+            cap = ncap;
+        }
+    }
+    if (n == 0) {
+        fprintf(stderr, "No commits yet.\n");
+        goto glog_cleanup;
+    }
+    for (i = 0; i < n; ++i) {
+        if (loadCommit(hashes[i], c) != 0) {
+            fprintf(stderr, "Failed to load commit.\n");
+            goto glog_cleanup;
+        }
+        printCommitLog(c);
+    }
+    rc = 0;
+
+glog_cleanup:
+    free(hashes);
+    free(c);
+    return rc;
 }
 
 int gitletFind(const char *message)
 {
-    (void)message;
-    /* TODO(B)：遍历全部提交，命中输出 "Found" 行；一条都没有 -> "Found no commit with that message." */
-    return todoB("find");
+    char (*hashes)[HASH_LEN + 1];
+    Commit *c;
+    int cap = 64, n, i, hits = 0, rc = -1;
+
+    if (!message || !message[0]) {
+        fprintf(stderr, "Incorrect operands.\n");
+        return -1;
+    }
+    if (!repoExists()) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        return -1;
+    }
+    c = (Commit *)malloc(sizeof(Commit));
+    hashes = allocCommitHashes(cap);
+    if (!c || !hashes) goto find_cleanup;
+
+    for (;;) {
+        n = listAllCommits(hashes, cap);
+        if (n < 0) {
+            fprintf(stderr, "Failed to list commits.\n");
+            goto find_cleanup;
+        }
+        if (n < cap || cap >= 100000) break;
+        {
+            int ncap = cap * 2;
+            char (*tmp)[HASH_LEN + 1] =
+                (char (*)[HASH_LEN + 1])realloc(hashes, (size_t)ncap * (size_t)(HASH_LEN + 1));
+            if (!tmp) goto find_cleanup;
+            hashes = tmp;
+            cap = ncap;
+        }
+    }
+    for (i = 0; i < n; ++i) {
+        if (loadCommit(hashes[i], c) != 0) continue;
+        if (strcmp(c->message, message) == 0) {
+            fprintf(stdout, "Found %s\n", c->hash);
+            hits++;
+        }
+    }
+    if (hits == 0) {
+        fprintf(stderr, "Found no commit with that message.\n");
+        goto find_cleanup;
+    }
+    rc = 0;
+
+find_cleanup:
+    free(hashes);
+    free(c);
+    return rc;
 }
 
 int gitletStatus(void)
 {
-    /* TODO(B)：三段输出，各自按字典序排序：
-     * === Branches ===     当前分支名前加 '*'
-     * === Staged Files ===
-     * === Removed Files === */
-    return todoB("status");
+    Repository *repo;
+    char *branches[MAX_BRANCHES];
+    char *added[MAX_FILES];
+    char *removed[MAX_FILES];
+    int i, rc = -1;
+
+    if (!repoExists()) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        return -1;
+    }
+    repo = (Repository *)malloc(sizeof(Repository));
+    if (!repo) return -1;
+    if (loadRepository(repo) != 0) {
+        fprintf(stderr, "Not in an initialized Gitlet directory.\n");
+        goto status_cleanup;
+    }
+
+    fprintf(stdout, "=== Branches ===\n");
+    for (i = 0; i < repo->branch_count; ++i) branches[i] = repo->branches[i].name;
+    qsort(branches, (size_t)repo->branch_count, sizeof(char *), cmpStrPtr);
+    for (i = 0; i < repo->branch_count; ++i) {
+        if (strcmp(branches[i], repo->current_branch) == 0) fprintf(stdout, "*");
+        fprintf(stdout, "%s\n", branches[i]);
+    }
+    fprintf(stdout, "\n");
+
+    fprintf(stdout, "=== Staged Files ===\n");
+    for (i = 0; i < repo->staging.added_count; ++i) added[i] = repo->staging.added_files[i];
+    qsort(added, (size_t)repo->staging.added_count, sizeof(char *), cmpStrPtr);
+    for (i = 0; i < repo->staging.added_count; ++i) fprintf(stdout, "%s\n", added[i]);
+    fprintf(stdout, "\n");
+
+    fprintf(stdout, "=== Removed Files ===\n");
+    for (i = 0; i < repo->staging.removed_count; ++i) removed[i] = repo->staging.removed_files[i];
+    qsort(removed, (size_t)repo->staging.removed_count, sizeof(char *), cmpStrPtr);
+    for (i = 0; i < repo->staging.removed_count; ++i) fprintf(stdout, "%s\n", removed[i]);
+    fprintf(stdout, "\n");
+
+    rc = 0;
+
+status_cleanup:
+    free(repo);
+    return rc;
 }
 
 /* ==================== 7. 命令层：组员 C ==================== */
