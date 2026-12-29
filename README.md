@@ -1,12 +1,13 @@
 # 数据结构课程作业（C 语言）
 
-本仓库是数据结构课程设计作业的代码仓库，目前包含三个子项目：
+本仓库是数据结构课程设计作业的代码仓库，目前包含四个子项目：
 
 | 目录 | 内容 | 教材文档 |
 |---|---|---|
 | 根目录（`dianachengstructurehomework.c`） | 课程设计 1：**音乐播放器**（链表 + 队列 + 两队列模拟的栈） | 《C版本-音乐播放器实现步骤》 |
 | `comments/` | 课程设计 2：**模拟抖音评论系统**（多叉树） | 《模拟抖音评论系统实现》 |
 | `sky/` | 课程设计 3：**天之痕数据结构闯关**（链表/树/队列/栈/排序，活动题 01–08） | 老师端 Gitee 闯关仓库 |
+| `gitlet/` | **期末课程设计大作业 · 作业一：实现 Gitlet**（C 语言版版本控制系统，链表+树+哈希+数组，三人组） | 《C-Gitlet设计文档》《C-Gitlet实现步骤》 |
 
 ## 课程设计 1：音乐播放器
 
@@ -153,4 +154,13 @@ Code::Blocks 自带 MinGW 同样需要加 `-B "C:/Program Files (x86)/CodeBlocks
 | 第七阶段 | 7.1 计数、7.2 `getTreeDepth`、7.3 `likeComment`、7.4 `inputCommentInfo` | ✅ 已完成 |
 | 第八阶段 | 8.1 `showMainMenu`、8.2 `showSearchMenu` | ✅ 已完成 |
 | 第九阶段 | `main` 主循环整合 | ✅ 已完成 |
+
+## 期末课程设计大作业 · 作业一：实现 Gitlet（`gitlet/`）
+
+C 语言实现的简化版 Git（原型 UC Berkeley CS61B Project 2），链表（提交链）+ 树（分支与合并）+ 哈希（内容寻址）+ 数组（文件列表）。三人组作业，组长负责接口、底座层、图算法、命令解析与集成。
+
+> **当前进度**：组长份额已完成 —— 接口冻结、工具层/仓库层/提交序列化/图算法/blob 同步全部实现，底座自测 29 项全绿，`init` 与 20+ 命令解析可用；`add`/`commit`/`log`/`status` 等由组员 B 实现，`branch`/`checkout`/`reset`/`merge` 由组员 C 实现，`gitlet.c` 中已按负责人留好 TODO 骨架。实验报告在 `gitlet/doc/`。
+
+编译运行、`.gitlet` 磁盘格式、每条命令的规定文案与三人分工见 [`gitlet/README.md`](gitlet/README.md)。
+
 

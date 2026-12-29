@@ -11,3 +11,9 @@ _smoke_input.txt
 # 编辑器
 .vscode/
 .idea/
+
+# Gitlet：本地产物与测试残留
+.gitlet/
+_selftest_tmp/
+gitlet/gitlet
+gitlet/selftest
