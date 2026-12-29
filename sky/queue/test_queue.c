@@ -35,54 +35,8 @@ static int test_footprints(void) {
     return 1;
 }
 
-static int test_save_trail(void) {
-    Trail q={.head=62,.size=4};
-    q.p[62].x=1; q.p[63].x=2; q.p[0].x=3; q.p[1].y=4;
-    Point out[64]={0};
-    EXPECT(save_trail(&q,out)==4 && out[0].x==1 && out[1].x==2 && out[2].x==3 && out[3].y==4);
-    q.size=0; EXPECT(save_trail(&q,out)==0);
-    return 1;
-}
-
-static int test_trail(void) {
-    Trail q={.head=62,.size=3,.length=80};
-    q.p[62]=(Point){0,0}; q.p[63]=(Point){40,0}; q.p[0]=(Point){40,40};
-    Point out[TRAIL_CAP]={0};
-    EXPECT(follow(&q,(Point){40,40},65,out)==0 && q.size==3);
-    EXPECT(follow(&q,(Point){105,40},65,out)==2);
-    EXPECT(out[0].x==40 && out[0].y==0 && out[1].x==40 && out[1].y==40);
-    EXPECT(q.head==0 && q.size==2 && fabs(q.length-65)<1e-6);
-    return 1;
-}
-
-static int test_next_actor(void) {
-    ActionQueue q={.actor={[7]=1,[0]=2,[1]=3},.head=7,.size=3};
-    EXPECT(next_actor(&q,50)==1 && q.head==0 && q.size==2);
-    EXPECT(next_actor(&q,5)==2 && q.head==1 && q.size==1);
-    EXPECT(next_actor(&q,0)==-1 && q.size==0);
-    EXPECT(next_actor(&q,100)==-1);
-    ActionQueue solo={.actor={1,3},.size=2};
-    EXPECT(next_actor(&solo,200)==1 && next_actor(&solo,155)==3 && solo.size==0);
-    return 1;
-}
-
-static int test_pop_due(void) {
-    EventHeap h={.data={{280,9},{810,2},{510,7},{900,0},{810,6},{810,1}},.size=6};
-    EXPECT(pop_due(&h,250)==-1 && h.size==6 && h.data[0].tick==280);
-    EXPECT(pop_due(&h,850)==9 && h.size==5 && h.data[0].seq==7);
-    EXPECT(pop_due(&h,850)==7 && h.data[0].seq==1);
-    EXPECT(pop_due(&h,850)==1 && pop_due(&h,850)==2 && pop_due(&h,850)==6);
-    EXPECT(pop_due(&h,850)==-1 && h.size==1);
-    EXPECT(pop_due(&h,900)==0 && h.size==0 && pop_due(&h,999)==-1);
-    return 1;
-}
-
 static const Test cases[] = {
     {5, "enqueue", "dequeue", test_footprints},
-    {24, "save_trail", "save_trail", test_save_trail},
-    {25, "follow", "trail", test_trail},
-    {27, "next_actor", "next_actor", test_next_actor},
-    {28, "pop_due", "pop_due", test_pop_due},
 };
 
 const Suite queue_suite = {"queue", cases, sizeof cases / sizeof cases[0]};

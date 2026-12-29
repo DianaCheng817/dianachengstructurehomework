@@ -4,7 +4,8 @@
 
 /* 链表。下标从 0 开始，输入合法，输出区容量充足，输入输出不重叠。
    未另行注明时，序列长度和树结点数最多 256。具体要求见各题。 */
-enum { CHAPTERS=4, ELEMENTS=5 };
+enum { CHAPTERS=4 };
+typedef enum { LEFT, RIGHT } RingOp;
 typedef struct Chapter {
     int id;
     struct Chapter *prev, *next;
@@ -14,12 +15,6 @@ typedef struct {
     Chapter *current;
 } ChapterMenu;
 typedef struct { int tick, next; } Cue;
-typedef struct {
-    int prev[ELEMENTS], next[ELEMENTS], current, count;
-    int removed[ELEMENTS], top;
-} Ring;
-typedef enum { LEFT, RIGHT, EXCLUDE, RESTORE } RingOp;
-typedef struct { int scene, prev; } Page;
 
 /* 01 封面选章。0 起、1 承、2 转、3 结。order 给出从左到右的章目编号，互不重复。
    在 menu 自带的 nodes 中建双向循环链表，编号 i 使用 nodes[i]，其 id 为 i。
@@ -47,18 +42,31 @@ int bag_add(BagNode *head, int itemId, int quantity);
    不修改头结点数据，不重建链表。时间 O(n)，额外空间 O(1)。 */
 int bag_consume(BagNode *head, int itemId, int quantity);
 
-/* 09 日蚀时的声与画。两条不相交的静态链表按 tick 升序。头和 next 都是数组下标，-1 为空。同刻动作在前，各链内部稳定。仅改 next，返回新头。O(n) 时间，O(1) 额外空间。 */
+/* 10 保存游戏进度。游戏管理 SaveSlot slots[SAVE_COUNT] 和磁盘读写。
+   scene 是地图编号，stage 是剧情进度，seconds 是游玩秒数。bag 是内嵌的头结点。
+   空槽 used=0，state 已清零。非空槽独立拥有原来的行囊数据结点。 */
+enum { SAVE_COUNT = 5 };
+typedef struct {
+    int scene, stage, dir, hp, mp;
+    double x, y;
+    unsigned seconds;
+    BagNode bag;
+} GameState;
+typedef struct { int used; GameState state; } SaveSlot;
+
+/* 将 current 存入选中的 slot，成功将 used 置 1，返回 1。
+   按原顺序深拷贝所有物品，逐个动态分配新结点。不能修改当前进度或共享结点。
+   成功覆盖时释放旧数据结点，不释放内嵌头结点。参数为空或分配失败返回 0，
+   清理本次分配的结点，保留旧存档。输入链合法无环、互不相交，物品数量为正。
+   时间 O(新链长度 + 旧链长度)，除新存档外额外空间 O(1)。 */
+int save_game(SaveSlot *slot, const GameState *current);
+
+/* 14 并肩作战。pool 中有两条按 tick（毫秒）非递减排列的静态单链表，共 0 到 256 个有效结点。
+   action、sound 分别为动作链和音效链的头下标。next 也是下标，-1 代表空。
+   两链合法、不相交，结点下标不一定连续。按时间合并，同刻动作优先，各链内部保持原顺序。
+   只改两条链中结点的 next，不能移动结点或改 tick。返回新头下标，空链返回 -1。
+   例 动作 2(0) → 0(930)，音效 1(0) → 3(880)，合并为 2 → 1 → 3 → 0 → -1。
+   时间 O(n)，额外空间 O(1)。 */
 int merge_cues(Cue pool[], int action, int sound);
-
-/* 12 山脚试符。教师初始化双向环，数组下标就是结点编号。LEFT 沿 prev 走一步，RIGHT 沿 next 走一步。
-   EXCLUDE 将当前项摘下并压入 removed，top 表示已摘下的项数。随后向右移，至少留一项。
-   RESTORE 按后进先出顺序恢复原位并选中它。count 表示环上剩余项数，始终满足 count+top==ELEMENTS。
-   空撤销或无法排除时保持原状。返回当前编号。每个操作 O(1)。 */
-int choose(Ring *r, RingOp op);
-
-/* 31 桥头辞乡，回望来路。a、b 为两份行记的最新页下标，prev 指向更早的一页，-1 为空。两链均无环，可共享后缀。
-   返回沿 prev 找到的首个共同结点下标。相同 scene 不等于同一页。无交点返回 -1。
-   不改链，O(m+n) 时间、O(1) 额外空间。 */
-int common_page(const Page pool[], int a, int b);
 
 #endif

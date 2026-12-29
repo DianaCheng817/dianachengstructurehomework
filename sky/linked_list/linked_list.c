@@ -2,96 +2,71 @@
 #include <stdlib.h>
 #include <limits.h>
 
-/* 链表。学生在此实现接口，可添加 static 辅助函数。-2 表示尚未完成。 */
+/* 链表。在此实现接口，可添加 static 辅助函数。-2 表示尚未完成。 */
 
 /* 01 封面选章，建立双向循环链表 */
 int init_cover(ChapterMenu *menu, const int order[], int n) {
-    int i;
-
-    if (menu == NULL) return -1;
-
-    /* 空菜单：选中项置空，返回 -1 */
-    if (n <= 0) {
+    if (menu == NULL || n < 0 || n > CHAPTERS) return -1;
+    if (n == 0) {
         menu->current = NULL;
         return -1;
     }
+    if (order == NULL) return -1;
 
-    /* order[i] 是从左到右第 i 个章目编号；nodes[编号] 即对应结点。
-       依次接成双向循环链表：next 指向下一项，prev 指向上一项。 */
-    for (i = 0; i < n; i++) {
-        Chapter *node = &menu->nodes[order[i]];
-        node->id = order[i];
-        node->prev = &menu->nodes[order[(i + n - 1) % n]];
-        node->next = &menu->nodes[order[(i + 1) % n]];
+    /* 打乱顺序时，编号 i 仍固定使用 nodes[i]，只是左右邻居按 order 连 */
+    for (int i = 0; i < n; ++i) {
+        int id = order[i];
+        if (id < 0 || id >= CHAPTERS) return -1;
+        menu->nodes[id].id = id;
+        menu->nodes[id].prev = &menu->nodes[order[(i + n - 1) % n]];
+        menu->nodes[id].next = &menu->nodes[order[(i + 1) % n]];
     }
-
     menu->current = &menu->nodes[order[0]];
     return order[0];
 }
 
 /* 01 封面选章，响应左右方向键 */
 int move_cover(ChapterMenu *menu, RingOp direction) {
-    Chapter *current;
-
     if (menu == NULL || menu->current == NULL) return -1;
-
-    current = menu->current;
-    /* LEFT 沿 prev 退一项，RIGHT 沿 next 进一项；只移动选中项 */
-    menu->current = (direction == LEFT) ? current->prev : current->next;
-    return menu->current->id;
+    menu->current = direction == LEFT ? menu->current->prev : menu->current->next;
+    return menu->current ? menu->current->id : -1;
 }
 
 /* 02 初得宝物。带头结点的单链表，先查找，再决定合并还是尾插。 */
 int bag_add(BagNode *head, int itemId, int quantity) {
-    BagNode *cur;
-    BagNode *newNode;
-
-    /* 入参校验：头指针为空、编号为负、数量非正都拒绝 */
     if (head == NULL || itemId < 0 || quantity <= 0) return 0;
 
-    /* 先查是否已有同一编号：有则只累加数量，保留原结点与顺序 */
-    cur = head->next;
-    while (cur != NULL) {
-        if (cur->itemId == itemId) {
-            /* 数量相加溢出保护 */
-            if (quantity > INT_MAX - cur->quantity) return 0;
-            cur->quantity += quantity;
-            return 1;
-        }
-        cur = cur->next;
+    /* 已有编号：只累加数量，保留原结点与顺序 */
+    for (BagNode *cur = head->next; cur != NULL; cur = cur->next) {
+        if (cur->itemId != itemId) continue;
+        if (cur->quantity > INT_MAX - quantity) return 0;   /* 数量溢出，原链不变 */
+        cur->quantity += quantity;
+        return 1;
     }
 
-    /* 新编号：分配结点并尾插。分配失败则原链不变 */
-    newNode = (BagNode *)malloc(sizeof(BagNode));
-    if (newNode == NULL) return 0;
-    newNode->itemId = itemId;
-    newNode->quantity = quantity;
-    newNode->next = NULL;
+    BagNode *node = (BagNode *)malloc(sizeof *node);
+    if (node == NULL) return 0;
+    node->itemId = itemId;
+    node->quantity = quantity;
+    node->next = NULL;
 
-    cur = head;
-    while (cur->next != NULL) cur = cur->next;
-    cur->next = newNode;
+    BagNode *tail = head;
+    while (tail->next != NULL) tail = tail->next;
+    tail->next = node;
     return 1;
 }
 
 /* 03 行囊用药。消耗指定数量，用完时删除并释放结点。 */
 int bag_consume(BagNode *head, int itemId, int quantity) {
-    BagNode *prev;
-    BagNode *cur;
-
-    /* 入参校验：头指针为空、编号为负、数量非正都拒绝 */
     if (head == NULL || itemId < 0 || quantity <= 0) return 0;
 
-    prev = head;
-    cur = head->next;
+    BagNode *prev = head;
+    BagNode *cur = head->next;
     while (cur != NULL) {
         if (cur->itemId == itemId) {
-            /* 库存不足：原链不变 */
-            if (cur->quantity < quantity) return 0;
-
+            if (cur->quantity < quantity) return 0;       /* 库存不足，原链不变 */
             cur->quantity -= quantity;
-            if (cur->quantity == 0) {
-                /* 恰好用完：摘下结点并释放 */
+            if (cur->quantity == 0) {                     /* 恰好用完，摘链释放 */
                 prev->next = cur->next;
                 free(cur);
             }
@@ -100,21 +75,76 @@ int bag_consume(BagNode *head, int itemId, int quantity) {
         prev = cur;
         cur = cur->next;
     }
-
-    return 0;   /* 未找到编号 */
+    return 0;
 }
 
-/* 09 日蚀时的声与画 */
+/* 10 保存游戏进度。复制人物状态和整条行囊链表，失败时保留原存档。 */
+int save_game(SaveSlot *slot, const GameState *current) {
+    if (slot == NULL || current == NULL) return 0;
+
+    /* 先按顺序复制出新链；中途失败就整条撤销，旧存档一点不动 */
+    BagNode *head = NULL, *tail = NULL;
+    for (const BagNode *src = current->bag.next; src != NULL; src = src->next) {
+        BagNode *node = (BagNode *)malloc(sizeof *node);
+        if (node == NULL) {
+            while (head != NULL) {
+                BagNode *next = head->next;
+                free(head);
+                head = next;
+            }
+            return 0;
+        }
+        node->itemId = src->itemId;
+        node->quantity = src->quantity;
+        node->next = NULL;
+        if (tail != NULL) tail->next = node;
+        else head = node;
+        tail = node;
+    }
+
+    /* 复制成功才释放旧档的数据结点（内嵌头结点不动） */
+    BagNode *old = slot->state.bag.next;
+    while (old != NULL) {
+        BagNode *next = old->next;
+        free(old);
+        old = next;
+    }
+
+    slot->state = *current;
+    slot->state.bag.next = head;
+    slot->used = 1;
+    return 1;
+}
+
+/* 14 并肩作战 */
 int merge_cues(Cue pool[], int action, int sound) {
-    return -2;
-}
+    if (pool == NULL) return -1;
+    if (action == -1) return sound;
+    if (sound == -1) return action;
 
-/* 12 五行符鬼轮选 */
-int choose(Ring *r, RingOp op) {
-    return -2;
-}
+    /* 先定新头：同刻动作优先 */
+    int head, tail;
+    if (pool[action].tick <= pool[sound].tick) {
+        head = tail = action;
+        action = pool[action].next;
+    } else {
+        head = tail = sound;
+        sound = pool[sound].next;
+    }
 
-/* 31 桥头辞乡，回望来路 */
-int common_page(const Page pool[], int a, int b) {
-    return -2;
+    while (action != -1 && sound != -1) {
+        if (pool[action].tick <= pool[sound].tick) {
+            pool[tail].next = action;
+            tail = action;
+            action = pool[action].next;
+        } else {
+            pool[tail].next = sound;
+            tail = sound;
+            sound = pool[sound].next;
+        }
+    }
+
+    /* 剩下的一整段直接接上，只改 next，不动 tick */
+    pool[tail].next = action != -1 ? action : sound;
+    return head;
 }

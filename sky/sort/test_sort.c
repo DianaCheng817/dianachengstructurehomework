@@ -2,9 +2,10 @@
 #include "../test.h"
 
 #include <stdlib.h>
+#include <limits.h>
 
 /* 每次用本机的标准库重放同一个种子。不同平台的 rand 序列可以不同。
-   用相反的顺序撤销预期交换，检查是否恢复输入，保留学生输出供后续检查。 */
+   用相反的顺序撤销预期交换，检查是否恢复输入，保留原始输出供后续检查。 */
 static int run_shuffle(int a[], int n, unsigned seed) {
     int original[256], restored[256], draws[256];
     int rounds = n > 0 ? n - 1 : 0;
@@ -80,36 +81,63 @@ static int test_shuffle(void) {
     return 1;
 }
 
-static int test_compact_slots(void) {
-    QuickBar a={{4,-1,0,-1,2,99},5}, b={{-1,-1},2};
-    EXPECT(compact_slots(&a)==3 && a.size==3);
-    EXPECT(a.slots[0]==4 && a.slots[1]==0 && a.slots[2]==2);
-    EXPECT(a.slots[3]==-1 && a.slots[4]==-1 && a.slots[5]==99);
-    EXPECT(compact_slots(&a)==3 && compact_slots(&b)==0 && b.size==0);
-    EXPECT(compact_slots(&b)==0);
+/* 按人物原下标验收。坐标、输出前后哨兵、每个下标的唯一性都要保留。 */
+static int expect_order(const int input[], int n) {
+    int y[256], buf[258], used[256]={0};
+    for (int i=0;i<n;i++) y[i]=input[i];
+    for (int i=0;i<n+2;i++) buf[i]=-17;
+    int *out=buf+1;
+    int count=draw_order(y,n,out);
+    if (count!=n) {
+        printf("  期望返回人物数 %d，实际返回 %d。\n",n,count);
+        return 0;
+    }
+    EXPECT(buf[0]==-17 && buf[n+1]==-17);
+    for (int k=0;k<n;k++) {
+        int i=out[k];
+        if (y[k]!=input[k] || i<0 || i>=n || used[i]) {
+            puts("  期望 y 保持原样，order 中每个人的下标恰好出现一次。"); return 0;
+        }
+        used[i]=1;
+        if (!k) continue;
+        int prev=out[k-1];
+        if (input[prev]>input[i] || (input[prev]==input[i] && prev>i)) {
+            printf("  期望下标 %d 在 %d 前面。比较脚底高度，同高时保留原有顺序。\n",i,prev);
+            return 0;
+        }
+    }
     return 1;
 }
 
 static int test_draw_order(void) {
-    int y[]={5,3,5}, out[3]={0};
-    EXPECT(draw_order(y,3,out)==3 && out[0]==1 && out[1]==0 && out[2]==2);
-    EXPECT(draw_order(y,0,out)==0);
-    return 1;
-}
-
-static int test_rank_plans(void) {
-    Plan a[]={{9,2,80,7},{1,2,80,7},{7,1,40,3},{8,2,80,20},{5,2,90,0}}, tmp[5];
-    EXPECT(rank_plans(a,5,tmp)==5);
-    EXPECT(a[0].id==7 && a[1].id==5 && a[2].id==8 && a[3].id==9 && a[4].id==1);
-    EXPECT(rank_plans(a,0,tmp)==0);
+    int y[256]={0};
+    puts("\n  1/7 枫林初遇，同伴前后交错");
+    EXPECT(expect_order((int[]){420,380,460},3));
+    puts("  2/7 空画面与独自行走");
+    EXPECT(expect_order(y,0) && expect_order(y,1));
+    puts("  3/7 同高的两位同伴不能换位");
+    EXPECT(expect_order((int[]){420,380,460,380},4));
+    puts("  4/7 覆盖三人交叉、并排、同时重合的所有相对位置");
+    for (int i=0;i<27;i++)
+        EXPECT(expect_order((int[]){i/9,(i/3)%3,i%3},3));
+    puts("  5/7 有负坐标的场景，不能用坐标作下标或相减比较");
+    EXPECT(expect_order((int[]){INT_MAX,-5,0,INT_MIN,INT_MAX,0},6));
+    puts("  6/7 256 人逆序后再排已排序画面");
+    for (int i=0;i<256;i++) y[i]=255-i;
+    EXPECT(expect_order(y,256));
+    for (int i=0;i<256;i++) y[i]=i;
+    EXPECT(expect_order(y,256));
+    puts("  7/7 连续帧，大量同高人物，检查输入和输出边界");
+    for (int frame=0;frame<8;frame++) {
+        for (int i=0;i<256;i++) y[i]=(i*73+frame*i*i)%17;
+        EXPECT(expect_order(y,256-frame));
+    }
     return 1;
 }
 
 static const Test cases[] = {
     {8, "shuffle", "shuffle", test_shuffle},
-    {10, "compact_slots", "compact_slots", test_compact_slots},
-    {15, "draw_order", "draw_order", test_draw_order},
-    {30, "rank_plans", "rank_plans", test_rank_plans},
+    {13, "draw_order", "draw_order", test_draw_order},
 };
 
 const Suite sort_suite = {"sort", cases, sizeof cases / sizeof cases[0]};

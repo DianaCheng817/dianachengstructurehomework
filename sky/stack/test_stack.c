@@ -1,17 +1,88 @@
 #include "stack.h"
 #include "../test.h"
+#include <limits.h>
+#include <string.h>
 #include <time.h>
 
-static int test_book(void) {
-    Book b={0};
-    EXPECT(journal(&b,READ,0)==-1);
-    for(int i=1;i<=21;i++) EXPECT(journal(&b,SAVE,i)==i);
-    EXPECT(b.np==20 && b.past[0]==2);
-    EXPECT(journal(&b,BACK,0)==20 && journal(&b,BACK,0)==19);
-    EXPECT(journal(&b,READ,0)==19 && b.nf==2);
-    EXPECT(journal(&b,REDO,0)==20);
-    EXPECT(journal(&b,SAVE,22)==22 && b.nf==0);
-    EXPECT(journal(&b,REDO,0)==22 && journal(&b,BACK,0)==20);
+/* 11 接取、交接和退回上一层。失败时连备用位置也不能被覆盖。 */
+static int rejected(TaskStack *s, int done, const int next[], int n) {
+    TaskStack old = *s;
+    return update_tasks(s, done, next, n) == -1 && old.size == s->size
+           && !memcmp(old.data, s->data, sizeof old.data);
+}
+
+static int test_tasks(void) {
+    TaskStack s = {0};
+    const int north[] = {7,6};
+    puts("\n  1/8 师父的嘱托，接取、查看与清空");
+    EXPECT(update_tasks(&s, 0, (int[]){1}, 1) == 1);
+    EXPECT(s.size == 1 && s.data[0] == 1);
+    EXPECT(update_tasks(&s, 0, NULL, 0) == 1 && s.size == 1);
+    EXPECT(update_tasks(&s, 1, NULL, 0) == 0 && s.size == 0);
+    EXPECT(update_tasks(&s, 0, NULL, 0) == 0);
+
+    puts("  2/8 一次收到三项嘱托，先做的在栈顶");
+    EXPECT(update_tasks(&s, 0, (int[]){3,2,1}, 3) == 3);
+    EXPECT(s.size == 3 && s.data[0] == 1 && s.data[1] == 2 && s.data[2] == 3);
+    EXPECT(update_tasks(&s, 3, NULL, 0) == 2);
+    EXPECT(update_tasks(&s, 2, NULL, 0) == 1);
+
+    puts("  3/8 竹屋交接，换掉栈顶并保留未了心愿");
+    EXPECT(update_tasks(&s, 0, (int[]){5,4}, 2) == 5);
+    EXPECT(update_tasks(&s, 5, north, 2) == 7);
+    EXPECT(s.size == 4 && s.data[0] == 1 && s.data[1] == 4);
+    EXPECT(s.data[2] == 6 && s.data[3] == 7 && north[0] == 7 && north[1] == 6);
+    EXPECT(update_tasks(&s, 7, NULL, 0) == 6);
+    EXPECT(update_tasks(&s, 6, NULL, 0) == 4);
+
+    puts("  4/8 先做眼前的事，禁止越级或重复交付");
+    EXPECT(rejected(&s, 1, north, 2));
+    EXPECT(rejected(&s, 6, NULL, 0));
+    EXPECT(rejected(&s, -1, NULL, 0));
+    EXPECT(update_tasks(&s, 4, NULL, 0) == 1);
+    EXPECT(update_tasks(&s, 1, NULL, 0) == 0);
+    EXPECT(rejected(&s, 1, north, 2));
+
+    puts("  5/8 新旧任务查重，发现冲突时整次交接无效");
+    s = (TaskStack){.data={14,2,51,64}, .size=4};
+    EXPECT(rejected(&s, 64, (int[]){8,3,14}, 3));
+    EXPECT(rejected(&s, 0, (int[]){8,3,8}, 3));
+    EXPECT(rejected(&s, 64, (int[]){64}, 1));
+    EXPECT(rejected(&s, 64, (int[]){17,35,51}, 3));
+    EXPECT(update_tasks(&s, 64, (int[]){35,17}, 2) == 35);
+
+    puts("  6/8 满栈可以等量交接，超出一项也不得修改");
+    int ids[TASK_CAP];
+    for (int i=0; i<TASK_CAP; ++i) ids[i] = TASK_CAP - i;
+    s = (TaskStack){0};
+    EXPECT(update_tasks(&s, 0, ids, TASK_CAP) == TASK_CAP && s.size == TASK_CAP);
+    EXPECT(rejected(&s, 0, (int[]){18}, 1));
+    EXPECT(rejected(&s, TASK_CAP, (int[]){18,19}, 2));
+    EXPECT(update_tasks(&s, TASK_CAP, (int[]){TASK_MAX_ID}, 1) == TASK_MAX_ID);
+    EXPECT(s.size == TASK_CAP && s.data[TASK_CAP-1] == TASK_MAX_ID);
+
+    puts("  7/8 空指针、数量越界与非法编号");
+    EXPECT(update_tasks(NULL, 0, NULL, 0) == -1);
+    s = (TaskStack){.data={8,31}, .size=2};
+    EXPECT(rejected(&s, 31, NULL, 1));
+    EXPECT(rejected(&s, 31, ids, -1));
+    EXPECT(rejected(&s, 31, ids, INT_MAX));
+    EXPECT(rejected(&s, 31, (int[]){42,0}, 2));
+    EXPECT(rejected(&s, 31, (int[]){-3,7}, 2));
+    EXPECT(rejected(&s, 31, (int[]){65}, 1));
+
+    puts("  8/8 两份行记交错更新，任务顺序由输入决定");
+    TaskStack other = {0};
+    for (int k=0; k<64; ++k) {
+        int n = 1 + k % TASK_CAP;
+        for (int i=0; i<n; ++i) ids[i] = 1 + (k*11 + i*29) % TASK_MAX_ID;
+        EXPECT(update_tasks(&other, 0, ids, n) == ids[0]);
+        EXPECT(update_tasks(&s, 0, NULL, 0) == 31 && s.data[0] == 8);
+        for (int i=0; i<n; ++i) {
+            EXPECT(other.size == n-i && other.data[n-i-1] == ids[i]);
+            EXPECT(update_tasks(&other, ids[i], NULL, 0) == (i+1 < n ? ids[i+1] : 0));
+        }
+    }
     return 1;
 }
 
@@ -113,33 +184,10 @@ static int test_stairs_fast(void) {
     return 1;
 }
 
-static int test_plan_move(void) {
-    Combo c={.mp=30};
-    EXPECT(plan_move(&c,0)==0 && c.mp==30 && c.size==0);
-    EXPECT(plan_move(&c,3)==1 && c.mp==35 && c.data[0].before==30);
-    EXPECT(plan_move(&c,2)==1 && c.mp==28 && c.size==2 && c.data[1].move==2);
-    EXPECT(plan_move(&c,0)==1 && c.mp==35 && c.size==1);
-    EXPECT(plan_move(&c,0)==1 && c.mp==30 && c.size==0);
-    c.mp=6;
-    EXPECT(plan_move(&c,2)==0 && c.size==0 && c.mp==6);
-    for(int i=0;i<COMBO_CAP;i++) EXPECT(plan_move(&c,1)==1);
-    EXPECT(plan_move(&c,3)==0 && c.mp==6 && c.size==COMBO_CAP);
-    return 1;
-}
-
-static int test_next_hit(void) {
-    int a[]={20,29,19,30}, b[]={3,3,4,1}, out[4]={0};
-    EXPECT(next_hit(a,4,out)==4 && out[0]==1 && out[1]==2 && out[2]==1 && out[3]==0);
-    EXPECT(next_hit(b,4,out)==4 && out[0]==2 && out[1]==1 && out[2]==0 && out[3]==0);
-    return 1;
-}
-
 static const Test cases[] = {
     {6, "stair_ways", "stairs", test_stairs},
     {7, "stair_ways_fast", "stairs_fast", test_stairs_fast},
-    {13, "journal", "book", test_book},
-    {22, "plan_move", "plan_move", test_plan_move},
-    {23, "next_hit", "next_hit", test_next_hit},
+    {11, "update_tasks", "tasks", test_tasks},
 };
 
 const Suite stack_suite = {"stack", cases, sizeof cases / sizeof cases[0]};

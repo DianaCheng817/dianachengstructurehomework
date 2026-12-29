@@ -4,11 +4,6 @@
 
 /* 栈与递归。下标从 0 开始，输入合法，输出区容量充足，输入输出不重叠。
    未另行注明时，序列长度和树结点数最多 256。具体要求见各题。 */
-enum { BOOK_CAP=20, COMBO_CAP=32 };
-typedef struct { int past[BOOK_CAP], future[BOOK_CAP], np, nf; } Book;
-typedef enum { SAVE, BACK, REDO, READ } BookOp;
-typedef struct { int move, before; } MoveRecord;
-typedef struct { MoveRecord data[COMBO_CAP]; int size, mp; } Combo;
 
 /* 06 客栈十二级。每步可走一级或两级，顺序不同算不同走法。
    返回恰好走完 n 级的走法数，0 级有一种走法。0 <= n <= 15。
@@ -20,18 +15,15 @@ int stair_ways(int n);
    不可调用递归函数。各次调用独立，不假定输入顺序。 */
 int stair_ways_fast(int n);
 
-/* 13 行记。教师托管快照和持久化，学生只移动正整数快照编号。
-   两个栈均从下标 0 起，最后一个有效元素为栈顶。 */
-/* SAVE 传入新编号，清空恢复栈，满时淘汰最旧项。BACK 至少保留一页。
-   READ 只读。无效操作不改变状态。返回当前编号，空簿返回 -1。 */
-int journal(Book *book, BookOp op, int id);
-
-/* 22 撤销预选的连招。0 撤销栈顶，1 出剑，2 炎咒耗 7，3 格挡回 12，灵力 mp 范围 0..35。
-   添加时在 data[size] 记录 move 和此前的 mp，更新 size 与 mp。撤销恢复上一状态。
-   成功返回 1。空栈撤销、满栈添加或灵力不足均返回 0，状态不变。单次 O(1)。 */
-int plan_move(Combo *combo, int move);
-
-/* 23 下次重击还有多久。找右侧第一个严格更大值。用单调栈求下标差，无更高伤害写 0，返回 n。总时间 O(n)。 */
-int next_hit(const int hits[], int n, int out[]);
+/* 11 未了的心愿。data[0] 为最早的任务，data[size-1] 是当前任务。
+   输入栈合法，任务编号 1..TASK_MAX_ID，栈内编号互异。完成与接取是一次操作。
+   done=0 不完成任务，否则只能完成当前栈顶。next[0..n) 按先做至后做排列，
+   优先于原来留下的任务。n=0 时 next 可以为 NULL。输入数组不与栈重叠。
+   新编号不得重复，也不得与操作前的任务重复（包括本次完成的任务）。
+   成功返回新栈顶，空栈返回 0。s 为空、参数非法、完成顺序错误、重复或
+   更新后超过容量时，返回 -1 且整个栈保持原样。时间 O(size+n)，可用编号表。 */
+enum { TASK_CAP = 16, TASK_MAX_ID = 64 };
+typedef struct { int data[TASK_CAP], size; } TaskStack;
+int update_tasks(TaskStack *s, int done, const int next[], int n);
 
 #endif

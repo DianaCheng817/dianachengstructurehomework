@@ -2,43 +2,23 @@
 #include <math.h>
 #include <stddef.h>
 
-/* 队列。学生在此实现接口，可添加 static 辅助函数。-2 表示尚未完成。 */
+/* 队列。在此实现接口，可添加 static 辅助函数。-2 表示尚未完成。 */
 
-/* 05 如影随形 */
+/* 05 如影随形。rear 指向下一次写入的位置，size 单独维护以便区分空与满。 */
 int enqueue(TrailQueue *q, Position pos) {
-    if (q == NULL || q->size >= CAPACITY) return 0;
+    if (q == NULL || q->size >= CAPACITY) return 0;   /* 满队拒绝覆盖 */
 
     q->data[q->rear] = pos;
     q->rear = (q->rear + 1) % CAPACITY;
-    q->size++;
+    ++q->size;
     return 1;
 }
 
 int dequeue(TrailQueue *q, Position *pos) {
-    if (q == NULL || pos == NULL || q->size == 0) return 0;
+    if (q == NULL || pos == NULL || q->size <= 0) return 0;   /* 空队不改输出 */
 
     *pos = q->data[q->front];
     q->front = (q->front + 1) % CAPACITY;
-    q->size--;
+    --q->size;
     return 1;
-}
-
-/* 24 暗河中途存档 */
-int save_trail(const Trail *q, Point out[TRAIL_CAP]) {
-    return -2;
-}
-
-/* 25 小雪跟过暗河弯道 */
-int follow(Trail *q, Point hero, double gap, Point targets[TRAIL_CAP]) {
-    return -2;
-}
-
-/* 27 小雪加入战斗 */
-int next_actor(ActionQueue *q, int enemy_hp) {
-    return -2;
-}
-
-/* 28 铁环命中与接环 */
-int pop_due(EventHeap *heap, int now) {
-    return -2;
 }
