@@ -36,6 +36,18 @@ static void check(int cond, const char *msg)
     }
 }
 
+/* 每次跑之前清掉上次留下的测试目录，避免残留状态造成假失败 */
+static void wipeTestDir(const char *p)
+{
+    char cmd[MAX_PATH_LEN + 64];
+#ifdef _WIN32
+    snprintf(cmd, sizeof(cmd), "cmd /c rmdir /s /q \"%s\" > nul 2>&1", p);
+#else
+    snprintf(cmd, sizeof(cmd), "rm -rf \"%s\"", p);
+#endif
+    system(cmd);
+}
+
 static char HA[HASH_LEN + 1], HB[HASH_LEN + 1], HC[HASH_LEN + 1];
 static char H1[HASH_LEN + 1], H2[HASH_LEN + 1], H3[HASH_LEN + 1], HM[HASH_LEN + 1];
 
@@ -130,6 +142,7 @@ int main(void)
     const char *p3[] = {"a.txt", "c.txt"};
     const char *h3[] = {HA, HC};
 
+    wipeTestDir("_selftest_c_tmp");
     createDirectory("_selftest_c_tmp");
     if (CHDIR("_selftest_c_tmp") != 0) {
         printf("[FAIL] cannot chdir\n");

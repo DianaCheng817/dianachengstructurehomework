@@ -20,16 +20,19 @@
 #ifdef _WIN32
 #include <direct.h>
 #include <io.h>
+int _fileno(FILE *_File);   /* MinGW 在 -std=c11 下会隐藏它的声明 */
 #define CHDIR(p) _chdir(p)
 #define DUP(fd) _dup(fd)
 #define DUP2(a, b) _dup2(a, b)
 #define CLOSE(fd) _close(fd)
+#define FILENO(f) _fileno(f)   /* MinGW 下 -std=c11 会隐藏 POSIX 的 fileno */
 #else
 #include <unistd.h>
 #define CHDIR(p) chdir(p)
 #define DUP(fd) dup(fd)
 #define DUP2(a, b) dup2(a, b)
 #define CLOSE(fd) close(fd)
+#define FILENO(f) fileno(f)
 #endif
 
 static int failures;
@@ -42,6 +45,18 @@ static void check(int cond, const char *msg)
         printf("[FAIL] %s\n", msg);
         failures++;
     }
+}
+
+/* 每次跑之前清掉上次留下的测试目录，避免残留状态造成假失败 */
+static void wipeTestDir(const char *p)
+{
+    char cmd[MAX_PATH_LEN + 64];
+#ifdef _WIN32
+    snprintf(cmd, sizeof(cmd), "cmd /c rmdir /s /q \"%s\" > nul 2>&1", p);
+#else
+    snprintf(cmd, sizeof(cmd), "rm -rf \"%s\"", p);
+#endif
+    system(cmd);
 }
 
 /* 捕获某条命令的 stdout / stderr 与返回值，便于校验精确文案。
@@ -61,8 +76,8 @@ static void stripCR(char *s)
 static int capture(CmdFn fn, const char *arg,
                    char *out, size_t outsz, char *err, size_t errsz)
 {
-    int so = DUP(fileno(stdout));
-    int se = DUP(fileno(stderr));
+    int so = DUP(FILENO(stdout));
+    int se = DUP(FILENO(stderr));
     FILE *fo = fopen(".gitlet/_b_cap_out.txt", "w+");
     FILE *fe = fopen(".gitlet/_b_cap_err.txt", "w+");
     int rc;
@@ -70,13 +85,13 @@ static int capture(CmdFn fn, const char *arg,
 
     fflush(stdout);
     fflush(stderr);
-    DUP2(fileno(fo), fileno(stdout));
-    DUP2(fileno(fe), fileno(stderr));
+    DUP2(FILENO(fo), FILENO(stdout));
+    DUP2(FILENO(fe), FILENO(stderr));
     rc = fn(arg);
     fflush(stdout);
     fflush(stderr);
-    DUP2(so, fileno(stdout));
-    DUP2(se, fileno(stderr));
+    DUP2(so, FILENO(stdout));
+    DUP2(se, FILENO(stderr));
     CLOSE(so);
     CLOSE(se);
 
@@ -116,6 +131,7 @@ int main(void)
     char c4[HASH_LEN + 1], c5[HASH_LEN + 1], cm[HASH_LEN + 1];
     char found_line[128];
 
+    wipeTestDir("_selftest_b_tmp");
     createDirectory("_selftest_b_tmp");
     if (CHDIR("_selftest_b_tmp") != 0) {
         printf("[FAIL] cannot chdir into _selftest_b_tmp\n");

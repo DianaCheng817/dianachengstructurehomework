@@ -21,10 +21,10 @@
 | `gitlet_main.c` 命令解析与分发 | 组长 | ✅ 已完成 |
 | `add` `rm` `commit` `log` `global-log` `find` `status` | **组员 B** | ✅ 已由组员 B 实现并自测（提交 `c5e5109`，25+ 项全绿） |
 | `branch` `rm-branch` `checkout×3` `reset` `merge` | **组长**（原组员 C 的编码任务） | ✅ 已实现并自测（40 项） |
-| 远程命令 `add-remote` `push` `fetch` `pull` | 加分项 | ⬜ 主体完成后再做 |
+| 远程命令 `add-remote` `rm-remote` `push` `fetch` `pull` | **组长**（加分项） | ✅ 已实现并自测（22 项） |
 | 实验报告（正式提交件放仓库根目录 `doc/`） | 全体，组员 C 主笔、组长统稿 | 🔄 编写中 |
 
-**自测结果：三套自测全部通过（底座 29 项 + 提交线 25+ 项 + 分支线 40 项）；主程序 `-Wall -Wextra` 零警告（`tests/cmd_b_selftest.c` 有一处 `fileno` 隐式声明警告，仅警告不影响结果）。**
+**自测结果：四套自测全部通过（底座 29 项 + 提交线 25+ 项 + 分支线 40 项 + 远程 22 项）；主程序与全部自测 `-Wall -Wextra` 零警告。**
 
 ---
 
@@ -39,7 +39,8 @@ gitlet/
 ├── tests/
 │   ├── base_selftest.c   底座自测（29 项）
 │   ├── cmd_b_selftest.c  提交线命令自测（组员 B）
-│   └── cmd_c_selftest.c  分支线命令自测（40 项）
+│   ├── cmd_c_selftest.c  分支线命令自测（40 项）
+│   └── remote_selftest.c 远程命令自测（加分项，22 项）
 ├── doc/                  报告写作说明（正式提交件放仓库根目录 doc/）
 └── README.md
 ```
@@ -174,7 +175,11 @@ rm <路径>
 | `checkout <commit> -- <file>` | 组长 ✅ | 提交不存在 → `No commit with that id exists.`；文件不在该提交 → `File does not exist in that commit.`；**不动暂存区** |
 | `reset <commit>` | 组长 ✅ | 提交不存在 → `No commit with that id exists.`；分支指针改指向 → 清工作区 → 写回快照 → 清暂存区；**未跟踪文件要保留** |
 | `merge <branch>` | 组长 ✅ | 前置：分支不存在 / 合并自己 / 目标已是当前祖先（`Given branch is an ancestor of the current branch.`）/ 有未提交改动。正常三种：已是最新（不产生提交）、快进（`Current branch fast-forwarded.`）、真合并（双父提交，消息 `Merged <branch> into <current>.`；冲突按简化实现并在报告里说明） |
-| `add-remote` `rm-remote` `push` `fetch` `pull` | 待定（加分项） | 路径一律用正斜杠，程序内自行转系统分隔符；重名远程报 `A remote with that name already exists.` |
+| `add-remote <名> <路径>` | 组长 ✅ | 路径用 `/`，程序内转 `\`；目录不存在 → `Remote directory does not exist.`；重名 → `A remote with that name already exists.` |
+| `rm-remote <名>` | 组长 ✅ | 不存在 → `No remote with that name.` |
+| `push <远程> <远端分支>` | 组长 ✅ | 未知远程 → `No remote with that name.`；暂存区非空 → `Please commit your changes before pushing.`；无提交 → `No commits yet.`；远端分支有本地没有的提交 → `Remote branch has commits that are not in the current branch.` |
+| `fetch <远程> <分支>` | 组长 ✅ | 未知远程 → `No remote with that name.`；远端没这个分支 → `That remote does not have that branch.`；成功后本地多出 `<远程>/<分支>` 分支 |
+| `pull <远程> <分支>` | 组长 ✅ | = `fetch` + `merge <远程>/<分支>`，文案与 `merge` 一致 |
 
 ---
 
@@ -182,7 +187,7 @@ rm <路径>
 
 | 角色 | 负责范围 | 必须交付 |
 |---|---|---|
-| **组长**（f25011102） | 接口、工具层、仓库层、提交序列化、图算法、blob 同步、`init`、`main`、**分支与历史改写 7 个命令**（branch / rm-branch / checkout×3 / reset / merge）、构建、集成验收、Git 管理、报告统稿（需求/数据结构/算法/接口四章） | 本 README + 可编译工程 + 两套自测全绿 + 最终仓库地址 |
+| **组长**（f25011102） | 接口、工具层、仓库层、提交序列化、图算法、blob 同步、`init`、`main`、**分支与历史改写 7 个命令**（branch / rm-branch / checkout×3 / reset / merge）、**远程加分命令 5 个**（add-remote / rm-remote / push / fetch / pull）、构建、集成验收、Git 管理、报告统稿（需求/数据结构/算法/接口四章） | 本 README + 可编译工程 + 四套自测全绿 + 最终仓库地址 |
 | **组员 B** | `add` `rm` `commit` `log` `global-log` `find` `status`（`gitlet.c` 第 6 区） | 7 个命令全部跑通 + 错误文案一致 + 自测 + 报告"命令实现"章节（自己的部分） |
 | **组员 C** | 不再承担编码：**实验报告**（命令实现里 merge/checkout/reset 的说明、测试与运行结果、总结与分工）+ **独立复核**组长写的分支线 + **答辩或讲解视频** | 报告后半 + 用例表（实跑截图）+ 答辩/视频 |
 
@@ -191,6 +196,19 @@ rm <路径>
 **交接顺序（别等）**：接口、格式、算法、分支线命令组长已全部交付 → B 只需做 `add/commit` 一条主链（D2 晚必须能两次连续提交）；C 拿到可运行工程后直接按 README 第 5 节逐条验收并截图写报告。
 
 **协作纪律**：① 接口冻结后改签名先问组长；② 只改自己负责的分区；③ 每天合并进 `main` 且保证能编译；④ 提交信息写清"谁 + 做了什么"。
+
+### 6.1 各成员提交对照（老师查「每个人做了什么」看这里）
+
+| 提交 | 作者 | 内容 |
+|---|---|---|
+| `8cf3047` | 组长 f25011102 | 接口冻结 + 工具层/仓库层/序列化/图算法/blob 同步/`init`/`main` + 底座自测 29 项 |
+| `1922286` | 组长 f25011102 | 分支与历史改写 7 个命令（branch / rm-branch / checkout×3 / reset / merge）+ 修 2 个 bug + 分支线自测 40 项 |
+| `c5e5109` | 组员 B | 提交线 7 个命令（add / rm / commit / log / global-log / find / status）+ `tests/cmd_b_selftest.c` |
+| `dc2f627`、`2db9722` | 组长 f25011102 | README 进度同步；按老师要求新建根目录 `doc/` 作为报告提交位置 |
+| 后续提交 | 组长 f25011102 | 远程加分命令 5 个 + `tests/remote_selftest.c` + 自测自清理 |
+| 后续提交 | 组员 C | 实验报告（根目录 `doc/`）+ 讲解视频（智慧树附件） |
+
+> 说明：代码按 `gitlet.c` 的第 6 区（组员 B）、第 7 区（组长接原组员 C 的编码任务）、第 8 区（远程）物理分区，`git log --author=...` 或看 `git blame` 都能对上人。
 
 ---
 
@@ -201,4 +219,9 @@ rm <路径>
 - `readdir` 返回顺序未定义：`log` / `global-log` **必须**用 `listAllCommits`（按时间排序）或沿父子链遍历，不能直接拿目录顺序输出。
 - Windows 下路径分隔符是 `\`，所有内部路径统一过 `normalizePath`；规格里的远程路径用 `/`。
 - `Commit` / `Repository` 必须 `malloc`，见 4.1 的内存提醒。
+- **`merge` 的未跟踪文件判定**：只有「会被合并结果覆盖的未跟踪文件」才拦（与规格一致），摆在工作区里的无关文件不影响合并；暂存区非空、或 HEAD 里的 tracked 文件被改/被删，仍然一律拦截。
+- **`merge` / 快进 / `pull` 切工作区**时只删除「当前快照或目标快照里跟踪的文件」，工作区里的无关文件（例如自己丢进去的临时笔记）不会被一并清掉。
+- **远程命令的模型**：没有网络，`remotes.txt` 只记「远程名 → 对方 `.gitlet` 目录路径」，`push`/`fetch` 就是按哈希把 `commits/<hash>`、`blobs/<hash>` 拷进/拷出，再改对方的 `branches.txt`。`fetch` 会在本地建一个 `<remote>/<branch>` 分支（例如 `origin/master`），`pull` = `fetch` + `merge` 该分支；`push` 要求暂存区为空，且远端分支的提交必须已在本地（先 `fetch` 再 `push`）。
+- 三套 + 一套自测在开始运行时会自行清空上次的临时目录（`_selftest*_tmp`），可以反复跑。
+
 

@@ -31,7 +31,7 @@
  *   5. 命令层 init           —— 组长
  *   6. 命令层 add..status    —— 组员 B（只留 TODO 骨架）
  *   7. 命令层 branch..merge  —— 组长已实现（原组员 C 的编码任务，组长承担）
- *   8. 远程命令（加分项）     —— 待定
+ *   8. 远程命令（加分项）     —— 组长已实现
  * ============================================================ */
 
 /* ==================== 0. 内部小工具 ==================== */
@@ -1811,8 +1811,13 @@ int gitletReset(const char *commit_id)
     if (loadRepository(repo) != 0) { fprintf(stderr, "Failed to load repository.\n"); goto reset_cleanup; }
     idx = findBranch(repo, repo->current_branch);
     if (idx < 0) {
-        fprintf(stderr, "Current branch is missing.\n");
-        goto reset_cleanup;
+        /* 空仓库（还没有任何提交）时 branches.txt 里可能没有当前分支条目，补一条 */
+        if (repo->branch_count >= MAX_BRANCHES) {
+            fprintf(stderr, "Current branch is missing.\n");
+            goto reset_cleanup;
+        }
+        idx = repo->branch_count++;
+        copyStr(repo->branches[idx].name, MAX_NAME_LEN + 1, repo->current_branch);
     }
     copyStr(repo->branches[idx].head_hash, HASH_LEN + 1, full);
     repo->staging.added_count = 0;
@@ -1825,6 +1830,58 @@ reset_cleanup:
     free(target);
     free(cur);
     return rc;
+}
+
+/*
+ * merge 前置检查：这三种情况一律拦——
+ *   ① 暂存区非空；② HEAD 里的 tracked 文件被改或被删；
+ *   ③ 未跟踪文件会被合并结果覆盖（与规格一致；只是摆在工作区的无关文件不拦）。
+ */
+static bool mergeBlocked(const Repository *repo, const Commit *head, const Commit *giv)
+{
+    static char files[MAX_FILES][MAX_PATH_LEN];
+    int n, i, j;
+
+    if (repo->staging.added_count > 0 || repo->staging.removed_count > 0) return true;
+    n = getWorkingFiles(files, MAX_FILES);
+    if (n < 0) return true;
+
+    if (head) {
+        for (i = 0; i < head->file_count; ++i) {
+            char h[HASH_LEN + 1];
+            int found = -1;
+            for (j = 0; j < n; ++j) {
+                if (sameName(files[j], head->files[i])) {
+                    found = j;
+                    break;
+                }
+            }
+            if (found < 0) return true;                    /* 被删 */
+            if (hashFile(files[found], h) != 0) return true;
+            if (strcmp(h, head->file_hashes[i]) != 0) return true; /* 被改 */
+        }
+    }
+    for (j = 0; j < n; ++j) {
+        if (head && commitFindFile(head, files[j]) >= 0) continue;
+        if (commitFindFile(giv, files[j]) >= 0) return true;   /* 会被覆盖 */
+    }
+    return false;
+}
+
+/* 把工作区切到快照 c：只删 cur 或 c 里跟踪的文件，工作区里的无关文件保留 */
+static int switchWorktree(const Commit *cur, const Commit *c)
+{
+    static char files[MAX_FILES][MAX_PATH_LEN];
+    int n, i;
+
+    n = getWorkingFiles(files, MAX_FILES);
+    if (n < 0) return -1;
+    for (i = 0; i < n; ++i) {
+        if (commitFindFile(c, files[i]) >= 0 || (cur && commitFindFile(cur, files[i]) >= 0)) {
+            deleteFile(files[i]);
+        }
+    }
+    return writeSnapshot(c);
 }
 
 int gitletMerge(const char *branch_name)
@@ -1856,16 +1913,16 @@ int gitletMerge(const char *branch_name)
         fprintf(stderr, "Cannot merge a branch with itself.\n");
         goto merge_cleanup;
     }
-    if (hasUncommittedChanges()) {
-        fprintf(stderr, "There is an untracked file in the way; delete it, or add and commit it first.\n");
-        goto merge_cleanup;
-    }
     if (getHeadCommit(cur) != 0) {
         fprintf(stderr, "No commits yet.\n");
         goto merge_cleanup;
     }
     if (loadCommit(repo->branches[idx].head_hash, giv) != 0) {
         fprintf(stderr, "Failed to load branch commit.\n");
+        goto merge_cleanup;
+    }
+    if (mergeBlocked(repo, cur, giv)) {
+        fprintf(stderr, "There is an untracked file in the way; delete it, or add and commit it first.\n");
         goto merge_cleanup;
     }
 
@@ -1878,7 +1935,7 @@ int gitletMerge(const char *branch_name)
 
     /* 情况 2：当前分支是目标的祖先 —— 快进 */
     if (isAncestor(cur->hash, giv->hash)) {
-        if (clearWorkingDirectory() != 0 || writeSnapshot(giv) != 0) {
+        if (switchWorktree(cur, giv) != 0) {
             fprintf(stderr, "Failed to restore working directory.\n");
             goto merge_cleanup;
         }
@@ -1914,7 +1971,7 @@ int gitletMerge(const char *branch_name)
         fprintf(stderr, "Failed to save merge commit.\n");
         goto merge_cleanup;
     }
-    if (clearWorkingDirectory() != 0 || writeSnapshot(result) != 0) {
+    if (switchWorktree(cur, result) != 0) {
         fprintf(stderr, "Failed to restore working directory.\n");
         goto merge_cleanup;
     }
@@ -1933,45 +1990,208 @@ merge_cleanup:
     return rc;
 }
 
-/* ==================== 8. 远程命令（加分项） ==================== */
+/* ==================== 8. 远程命令（加分项，组长实现） ==================== */
 
-int gitletAddRemote(const char *remote_name, const char *remote_path)
+/*
+ * 远程模型：remotes.txt 里登记「远程名 → 对方 .gitlet 目录路径」。
+ * push/fetch 只是按哈希把 commits/<hash> 与 blobs/<hash> 拷进/拷出，
+ * 再改对方的 branches.txt —— 没有网络，纯文件复制，正好演示图遍历 + 序列化复用。
+ */
+
+/* 8.1 读某个 .gitlet 目录下的 branches.txt（不依赖当前工作目录） */
+static int readDirBranches(const char *dir,
+                           char names[][MAX_NAME_LEN + 1],
+                           char hashes[][HASH_LEN + 1],
+                           int max, int *count,
+                           char *current, size_t current_size)
 {
-    (void)remote_name;
-    (void)remote_path;
-    fprintf(stderr, "[TODO] gitlet add-remote is an extra-credit command.\n");
+    char path[MAX_PATH_LEN * 2];
+    char line[MAX_LINE_LEN];
+    char name[MAX_NAME_LEN + 1];
+    char hash[HASH_LEN + 1];
+    FILE *fp;
+
+    *count = 0;
+    if (current && current_size > 0) current[0] = '\0';
+    joinPath(path, sizeof(path), dir, "branches.txt");
+    fp = fopen(path, "r");
+    if (!fp) return -1;
+    while (fgets(line, sizeof(line), fp)) {
+        if (strncmp(line, "current ", 8) == 0) {
+            if (current && current_size > 0) {
+                sscanf(line + 8, "%128s", name);
+                copyStr(current, current_size, name);
+            }
+        } else if (sscanf(line, "%128s %8s", name, hash) == 2 && *count < max) {
+            copyStr(names[*count], MAX_NAME_LEN + 1, name);
+            copyStr(hashes[*count], HASH_LEN + 1, hash);
+            (*count)++;
+        }
+    }
+    fclose(fp);
+    return 0;
+}
+
+/* 8.2 在对方 .gitlet 的 branches.txt 里新增/更新一个分支指针 */
+static int writeDirBranch(const char *dir, const char *name, const char *hash)
+{
+    static char names[MAX_BRANCHES][MAX_NAME_LEN + 1];
+    static char hashes[MAX_BRANCHES][HASH_LEN + 1];
+    char path[MAX_PATH_LEN * 2];
+    char current[MAX_NAME_LEN + 1];
+    int count = 0, i, found = 0;
+    FILE *fp;
+
+    readDirBranches(dir, names, hashes, MAX_BRANCHES, &count, current, sizeof(current));
+    for (i = 0; i < count; ++i) {
+        if (strcmp(names[i], name) == 0) {
+            copyStr(hashes[i], HASH_LEN + 1, hash);
+            found = 1;
+            break;
+        }
+    }
+    if (!found) {
+        if (count >= MAX_BRANCHES) return -1;
+        copyStr(names[count], MAX_NAME_LEN + 1, name);
+        copyStr(hashes[count], HASH_LEN + 1, hash);
+        count++;
+    }
+    joinPath(path, sizeof(path), dir, "branches.txt");
+    fp = fopen(path, "w");
+    if (!fp) return -1;
+    if (current[0]) fprintf(fp, "current %s\n", current);
+    for (i = 0; i < count; ++i) fprintf(fp, "%s %s\n", names[i], hashes[i]);
+    fclose(fp);
+    return 0;
+}
+
+/* 8.3 取对方某个分支的提交哈希；返回 0 表示存在 */
+static int dirBranchHead(const char *dir, const char *branch, char *hash)
+{
+    static char names[MAX_BRANCHES][MAX_NAME_LEN + 1];
+    static char hashes[MAX_BRANCHES][HASH_LEN + 1];
+    int count = 0, i;
+
+    if (readDirBranches(dir, names, hashes, MAX_BRANCHES, &count, NULL, 0) != 0) return -1;
+    for (i = 0; i < count; ++i) {
+        if (strcmp(names[i], branch) == 0) {
+            copyStr(hash, HASH_LEN + 1, hashes[i]);
+            return 0;
+        }
+    }
     return -1;
 }
 
-int gitletRmRemote(const char *remote_name)
+/* 8.4 单文件拷贝（同一哈希的目标已存在就跳过） */
+static int copyOneObject(const char *src_dir, const char *dst_dir,
+                         const char *hash, const char *sub)
 {
-    (void)remote_name;
-    fprintf(stderr, "[TODO] gitlet rm-remote is an extra-credit command.\n");
-    return -1;
+    char src[MAX_PATH_LEN * 2];
+    char dst[MAX_PATH_LEN * 2];
+    char dst_sub[MAX_PATH_LEN * 2];
+
+    joinPath(src, sizeof(src), src_dir, sub);
+    joinPath(src, sizeof(src), src, hash);
+    if (!fileExists(src)) return -1;
+    joinPath(dst_sub, sizeof(dst_sub), dst_dir, sub);
+    if (createDirectory(dst_sub) != 0) return -1;
+    joinPath(dst, sizeof(dst), dst_sub, hash);
+    if (fileExists(dst)) return 0;
+    return copyFile(src, dst);
 }
 
-int gitletPush(const char *remote_name, const char *remote_branch_name)
+/* 8.5 拷贝一个提交引用的全部 blob */
+static int copyBlobsOfCommit(const char *src_dir, const char *dst_dir,
+                             const char *commit_hash)
 {
-    (void)remote_name;
-    (void)remote_branch_name;
-    fprintf(stderr, "[TODO] gitlet push is an extra-credit command.\n");
-    return -1;
+    char path[MAX_PATH_LEN * 2];
+    char line[MAX_LINE_LEN];
+    char bhash[HASH_LEN + 1];
+    FILE *fp;
+    int rc = 0;
+
+    joinPath(path, sizeof(path), src_dir, "commits");
+    joinPath(path, sizeof(path), path, commit_hash);
+    fp = fopen(path, "r");
+    if (!fp) return -1;
+    while (fgets(line, sizeof(line), fp)) {
+        if (strncmp(line, "file:", 5) == 0 && sscanf(line + 5, "%8s", bhash) == 1) {
+            if (copyOneObject(src_dir, dst_dir, bhash, "blobs") != 0) rc = -1;
+        }
+    }
+    fclose(fp);
+    return rc;
 }
 
-int gitletFetch(const char *remote_name, const char *remote_branch_name)
+/*
+ * 8.6 从 src_dir 起，把 commit_hash 及其全部祖先（含合并父）连同 blob
+ *     拷到 dst_dir —— 用 HashSet 当 BFS 队列，天然去重。
+ */
+static int copyCommitsBetween(const char *src_dir, const char *commit_hash,
+                              const char *dst_dir)
 {
-    (void)remote_name;
-    (void)remote_branch_name;
-    fprintf(stderr, "[TODO] gitlet fetch is an extra-credit command.\n");
-    return -1;
-}
+    HashSet q;
+    int i, rc = 0;
 
-int gitletPull(const char *remote_name, const char *remote_branch_name)
-{
-    (void)remote_name;
-    (void)remote_branch_name;
-    fprintf(stderr, "[TODO] gitlet pull is an extra-credit command.\n");
-    return -1;
+    if (!commit_hash || !commit_hash[0]) return -1;
+    if (setInit(&q, 64) != 0) return -1;
+    if (setAdd(&q, commit_hash) != 0) {
+        setFree(&q);
+        return -1;
+    }
+
+    for (i = 0; i < q.count; ++i) {
+        char hash[HASH_LEN + 1];
+        char src[MAX_PATH_LEN * 2];
+        char dst[MAX_PATH_LEN * 2];
+        char parent[2][HASH_LEN + 1] = { "", "" };
+        int pn = 0;
+        char line[MAX_LINE_LEN];
+        FILE *fp;
+
+        copyStr(hash, sizeof(hash), q.items[i]);
+        joinPath(src, sizeof(src), src_dir, "commits");
+        joinPath(src, sizeof(src), src, hash);
+        fp = fopen(src, "r");
+        if (!fp) {
+            rc = -1;
+            break;
+        }
+        while (fgets(line, sizeof(line), fp)) {
+            if (pn < 2 &&
+                (strncmp(line, "parent:", 7) == 0 || strncmp(line, "merge:", 6) == 0)) {
+                const char *v = (line[0] == 'p') ? line + 7 : line + 6;
+                if (v[0] != '-' && sscanf(v, "%8s", parent[pn]) == 1) pn++;
+            }
+        }
+        fclose(fp);
+
+        joinPath(dst, sizeof(dst), dst_dir, "commits");
+        if (createDirectory(dst) != 0) {
+            rc = -1;
+            break;
+        }
+        joinPath(dst, sizeof(dst), dst, hash);
+        if (!fileExists(dst)) {
+            joinPath(src, sizeof(src), src_dir, "commits");
+            joinPath(src, sizeof(src), src, hash);
+            if (copyFile(src, dst) != 0 || copyBlobsOfCommit(src_dir, dst_dir, hash) != 0) {
+                rc = -1;
+                break;
+            }
+        }
+        if (parent[0][0] && setAdd(&q, parent[0]) != 0) {
+            rc = -1;
+            break;
+        }
+        if (parent[1][0] && setAdd(&q, parent[1]) != 0) {
+            rc = -1;
+            break;
+        }
+    }
+
+    setFree(&q);
+    return rc;
 }
 
 int getRemotePath(const char *remote_name, char *remote_path)
@@ -1997,19 +2217,204 @@ int getRemotePath(const char *remote_name, char *remote_path)
 
 int copyCommitAndAncestors(const char *commit_hash, const char *target_gitlet_dir)
 {
-    (void)commit_hash;
-    (void)target_gitlet_dir;
-    fprintf(stderr, "[TODO] copyCommitAndAncestors is an extra-credit helper.\n");
-    return -1;
+    if (!commit_hash || !target_gitlet_dir) return -1;
+    return copyCommitsBetween(GITLET_DIR, commit_hash, target_gitlet_dir);
 }
 
 int copyBlob(const char *blob_hash, const char *target_gitlet_dir)
 {
-    (void)blob_hash;
-    (void)target_gitlet_dir;
-    fprintf(stderr, "[TODO] copyBlob is an extra-credit helper.\n");
-    return -1;
+    if (!blob_hash || !target_gitlet_dir) return -1;
+    return copyOneObject(GITLET_DIR, target_gitlet_dir, blob_hash, "blobs");
 }
+
+int gitletAddRemote(const char *remote_name, const char *remote_path)
+{
+    Repository *repo;
+    char path[MAX_PATH_LEN];
+    char probe[MAX_PATH_LEN * 2];
+    int i, rc = -1;
+
+    repo = (Repository *)malloc(sizeof(Repository));
+    if (!repo) return -1;
+    if (loadRepository(repo) != 0) {
+        fprintf(stdout, "Not in an initialized Gitlet directory.\n");
+        free(repo);
+        return -1;
+    }
+    for (i = 0; i < repo->remote_count; ++i) {
+        if (strcmp(repo->remotes[i].name, remote_name) == 0) {
+            fprintf(stdout, "A remote with that name already exists.\n");
+            free(repo);
+            return -1;
+        }
+    }
+    copyStr(path, sizeof(path), remote_path ? remote_path : "");
+    normalizePath(path);
+    joinPath(probe, sizeof(probe), path, "branches.txt");
+    if (!fileExists(probe)) {
+        fprintf(stdout, "Remote directory does not exist.\n");
+        free(repo);
+        return -1;
+    }
+    if (repo->remote_count >= MAX_REMOTES) {
+        fprintf(stdout, "Too many remotes.\n");
+        free(repo);
+        return -1;
+    }
+    copyStr(repo->remotes[repo->remote_count].name, MAX_NAME_LEN + 1, remote_name);
+    copyStr(repo->remotes[repo->remote_count].path, MAX_PATH_LEN, path);
+    repo->remote_count++;
+    if (saveRepository(repo) == 0) rc = 0;
+    free(repo);
+    return rc;
+}
+
+int gitletRmRemote(const char *remote_name)
+{
+    Repository *repo;
+    int i, j, rc = -1;
+
+    repo = (Repository *)malloc(sizeof(Repository));
+    if (!repo) return -1;
+    if (loadRepository(repo) != 0) {
+        fprintf(stdout, "Not in an initialized Gitlet directory.\n");
+        free(repo);
+        return -1;
+    }
+    for (i = 0; i < repo->remote_count; ++i) {
+        if (strcmp(repo->remotes[i].name, remote_name) == 0) {
+            for (j = i; j < repo->remote_count - 1; ++j) {
+                repo->remotes[j] = repo->remotes[j + 1];
+            }
+            repo->remote_count--;
+            if (saveRepository(repo) == 0) rc = 0;
+            break;
+        }
+    }
+    if (rc != 0) fprintf(stdout, "No remote with that name.\n");
+    free(repo);
+    return rc;
+}
+
+int gitletPush(const char *remote_name, const char *remote_branch_name)
+{
+    Repository *repo;
+    Commit *head;
+    char remote[MAX_PATH_LEN];
+    char head_hash[HASH_LEN + 1];
+    char remote_head[HASH_LEN + 1];
+    int rc = -1;
+
+    repo = (Repository *)malloc(sizeof(Repository));
+    head = (Commit *)malloc(sizeof(Commit));
+    if (!repo || !head) {
+        free(repo);
+        free(head);
+        return -1;
+    }
+    if (loadRepository(repo) != 0) {
+        fprintf(stdout, "Not in an initialized Gitlet directory.\n");
+        goto push_done;
+    }
+    if (getRemotePath(remote_name, remote) != 0) {
+        fprintf(stdout, "No remote with that name.\n");
+        goto push_done;
+    }
+    if (repo->staging.added_count > 0 || repo->staging.removed_count > 0) {
+        fprintf(stdout, "Please commit your changes before pushing.\n");
+        goto push_done;
+    }
+    if (getHeadCommit(head) != 0) {
+        fprintf(stdout, "No commits yet.\n");
+        goto push_done;
+    }
+    copyStr(head_hash, sizeof(head_hash), head->hash);
+
+    if (dirBranchHead(remote, remote_branch_name, remote_head) == 0 &&
+        !isAncestor(remote_head, head_hash)) {
+        fprintf(stdout, "Remote branch has commits that are not in the current branch.\n");
+        goto push_done;
+    }
+    if (copyCommitsBetween(GITLET_DIR, head_hash, remote) != 0) {
+        fprintf(stdout, "Failed to copy commits to the remote.\n");
+        goto push_done;
+    }
+    if (writeDirBranch(remote, remote_branch_name, head_hash) != 0) {
+        fprintf(stdout, "Failed to update the remote branch.\n");
+        goto push_done;
+    }
+    rc = 0;
+
+push_done:
+    free(repo);
+    free(head);
+    return rc;
+}
+
+int gitletFetch(const char *remote_name, const char *remote_branch_name)
+{
+    Repository *repo;
+    char remote[MAX_PATH_LEN];
+    char remote_head[HASH_LEN + 1];
+    char local_branch[MAX_NAME_LEN + 1];
+    int i, rc = -1;
+
+    repo = (Repository *)malloc(sizeof(Repository));
+    if (!repo) return -1;
+    if (loadRepository(repo) != 0) {
+        fprintf(stdout, "Not in an initialized Gitlet directory.\n");
+        free(repo);
+        return -1;
+    }
+    if (getRemotePath(remote_name, remote) != 0) {
+        fprintf(stdout, "No remote with that name.\n");
+        free(repo);
+        return -1;
+    }
+    if (dirBranchHead(remote, remote_branch_name, remote_head) != 0) {
+        fprintf(stdout, "That remote does not have that branch.\n");
+        free(repo);
+        return -1;
+    }
+    if ((int)strlen(remote_name) + 1 + (int)strlen(remote_branch_name) > MAX_NAME_LEN) {
+        fprintf(stdout, "Remote branch name is too long.\n");
+        free(repo);
+        return -1;
+    }
+    snprintf(local_branch, sizeof(local_branch), "%s/%s", remote_name, remote_branch_name);
+
+    if (copyCommitsBetween(remote, remote_head, GITLET_DIR) != 0) {
+        fprintf(stdout, "Failed to copy commits from the remote.\n");
+        free(repo);
+        return -1;
+    }
+    i = findBranch(repo, local_branch);
+    if (i >= 0) {
+        copyStr(repo->branches[i].head_hash, HASH_LEN + 1, remote_head);
+    } else {
+        if (repo->branch_count >= MAX_BRANCHES) {
+            fprintf(stdout, "Too many branches.\n");
+            free(repo);
+            return -1;
+        }
+        copyStr(repo->branches[repo->branch_count].name, MAX_NAME_LEN + 1, local_branch);
+        copyStr(repo->branches[repo->branch_count].head_hash, HASH_LEN + 1, remote_head);
+        repo->branch_count++;
+    }
+    if (saveRepository(repo) == 0) rc = 0;
+    free(repo);
+    return rc;
+}
+
+int gitletPull(const char *remote_name, const char *remote_branch_name)
+{
+    char local_branch[MAX_NAME_LEN + 1];
+
+    if (gitletFetch(remote_name, remote_branch_name) != 0) return -1;
+    snprintf(local_branch, sizeof(local_branch), "%s/%s", remote_name, remote_branch_name);
+    return gitletMerge(local_branch);
+}
+
 
 
 

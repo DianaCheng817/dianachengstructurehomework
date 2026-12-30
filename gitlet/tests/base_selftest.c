@@ -43,6 +43,18 @@ static void check(int cond, const char *msg)
     }
 }
 
+/* 每次跑之前清掉上次留下的测试目录，避免残留状态造成假失败 */
+static void wipeTestDir(const char *p)
+{
+    char cmd[MAX_PATH_LEN + 64];
+#ifdef _WIN32
+    snprintf(cmd, sizeof(cmd), "cmd /c rmdir /s /q \"%s\" > nul 2>&1", p);
+#else
+    snprintf(cmd, sizeof(cmd), "rm -rf \"%s\"", p);
+#endif
+    system(cmd);
+}
+
 /* 造一个提交：内容 = 消息 + 时间 + 父，哈希唯一 */
 static void mkCommit(Commit *c, const char *msg, const char *parent, long ts)
 {
@@ -68,6 +80,7 @@ int main(void)
     char content[64];
     int n;
 
+    wipeTestDir("_selftest_tmp");
     createDirectory("_selftest_tmp");
     if (CHDIR("_selftest_tmp") != 0) {
         printf("[FAIL] cannot chdir into _selftest_tmp\n");

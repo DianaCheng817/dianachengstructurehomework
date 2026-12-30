@@ -15,7 +15,12 @@ _smoke_input.txt
 # Gitlet：本地产物与测试残留
 .gitlet/
 _selftest_tmp/
+_selftest_b_tmp/
+_selftest_c_tmp/
+_selftest_r_tmp/
 gitlet/_selftest_tmp/
+gitlet/_selftest_b_tmp/
 gitlet/_selftest_c_tmp/
+gitlet/_selftest_r_tmp/
 gitlet/gitlet
 gitlet/selftest
