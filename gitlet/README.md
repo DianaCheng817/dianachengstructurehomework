@@ -199,16 +199,19 @@ rm <路径>
 
 ### 6.1 各成员提交对照（老师查「每个人做了什么」看这里）
 
-| 提交 | 作者 | 内容 |
-|---|---|---|
-| `8cf3047` | 组长 f25011102 | 接口冻结 + 工具层/仓库层/序列化/图算法/blob 同步/`init`/`main` + 底座自测 29 项 |
-| `1922286` | 组长 f25011102 | 分支与历史改写 7 个命令（branch / rm-branch / checkout×3 / reset / merge）+ 修 2 个 bug + 分支线自测 40 项 |
-| `c5e5109` | 组员 B | 提交线 7 个命令（add / rm / commit / log / global-log / find / status）+ `tests/cmd_b_selftest.c` |
-| `dc2f627`、`2db9722` | 组长 f25011102 | README 进度同步；按老师要求新建根目录 `doc/` 作为报告提交位置 |
-| 后续提交 | 组长 f25011102 | 远程加分命令 5 个 + `tests/remote_selftest.c` + 自测自清理 |
-| 后续提交 | 组员 C | 实验报告（根目录 `doc/`）+ 讲解视频（智慧树附件） |
+| 成员 | 学号 | GitHub 账号 | 负责部分 | 对应提交 |
+|---|---|---|---|---|
+| 组长 | f25011102 | `@DianaCheng817` | 接口冻结、工具层/仓库层/序列化/图算法/blob 同步、`init`、`main`、分支与历史改写 7 个命令（branch / rm-branch / checkout×3 / reset / merge）、远程加分 5 个命令（add-remote / rm-remote / push / fetch / pull）、构建与集成验收、报告统稿 | `8cf3047`、`1922286`、`dc2f627`、`2db9722`、`feaa74a` |
+| 组员 B | 待补 | 待补 | 提交线 7 个命令（add / rm / commit / log / global-log / find / status，`gitlet.c` 第 6 区）+ `tests/cmd_b_selftest.c` | `c5e5109` |
+| 组员 C（华心怡） | f25011306 | `@hahaaa520` | 实验报告（仓库根目录 `doc/`）、讲解视频与答辩、分支线独立复核 | 报告提交见 `doc/` 目录下的提交记录 |
 
-> 说明：代码按 `gitlet.c` 的第 6 区（组员 B）、第 7 区（组长接原组员 C 的编码任务）、第 8 区（远程）物理分区，`git log --author=...` 或看 `git blame` 都能对上人。
+> 说明：代码按 `gitlet.c` 的**第 6 区（组员 B）**、**第 7 区（组长接原组员 C 的编码任务）**、**第 8 区（远程命令）**物理分区，报告在仓库根目录 `doc/`。
+
+### 6.2 老师怎么按人查提交（三种方式都能对上人）
+
+1. **提交历史按作者筛**：仓库首页 `Commits` → 搜索框输入 `author:hahaaa520` 或 `author:DianaCheng817`，只留该作者的提交。
+2. **命令行按作者查**：`git log --author="hahaaa520" --stat`、`git log --author="DianaCheng817" --stat`。
+3. **按代码分区定位**：`git blame gitlet/gitlet.c` 看第 6 区归组员 B、第 7/8 区归组长；报告则看 `doc/` 目录下文件的提交作者。
 
 ---
 
