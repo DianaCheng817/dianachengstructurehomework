@@ -22,7 +22,7 @@
 | `add` `rm` `commit` `log` `global-log` `find` `status` | **组员 B** | ✅ 已由组员 B 实现并自测（提交 `c5e5109`，25+ 项全绿） |
 | `branch` `rm-branch` `checkout×3` `reset` `merge` | **组长**（原组员 C 的编码任务） | ✅ 已实现并自测（40 项） |
 | 远程命令 `add-remote` `push` `fetch` `pull` | 加分项 | ⬜ 主体完成后再做 |
-| 实验报告（`doc/`） | 全员，组长统稿 | ⬜ 未开始 |
+| 实验报告（正式提交件放仓库根目录 `doc/`） | 全体，组员 C 主笔、组长统稿 | 🔄 编写中 |
 
 **自测结果：三套自测全部通过（底座 29 项 + 提交线 25+ 项 + 分支线 40 项）；主程序 `-Wall -Wextra` 零警告（`tests/cmd_b_selftest.c` 有一处 `fileno` 隐式声明警告，仅警告不影响结果）。**
 
@@ -38,8 +38,9 @@ gitlet/
 ├── Makefile
 ├── tests/
 │   ├── base_selftest.c   底座自测（29 项）
+│   ├── cmd_b_selftest.c  提交线命令自测（组员 B）
 │   └── cmd_c_selftest.c  分支线命令自测（40 项）
-├── doc/                  实验报告（按老师模板，交付时必须放这里）
+├── doc/                  报告写作说明（正式提交件放仓库根目录 doc/）
 └── README.md
 ```
 
